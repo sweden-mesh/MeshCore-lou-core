@@ -33,6 +33,11 @@ extern void (*lou_before_power_off)();
 // Set by a lou companion: true while its own buzzer and vibration are to stay silent for a
 // message (helpers/QuietNotify.h). NULL anywhere else, and nothing is silenced.
 extern bool (*lou_notify_silenced)();
+// The alarm sent with the radio's own button (helpers/SosButton.h). The screen sets the first when
+// it watches a button; the companion sets the second, which sends: 0 sent, more than 0 the seconds
+// to wait, less than 0 not sent.
+extern bool lou_sos_button_here;
+extern int (*lou_sos_press)();
 
 struct LouStatus {
   PowerFamily family;

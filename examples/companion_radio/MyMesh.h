@@ -78,6 +78,7 @@
 #include <helpers/BlockList.h>
 #include <helpers/PositionRounding.h>
 #include <helpers/SosMessage.h>
+#include <helpers/SosButton.h>
 #include <helpers/BootQuick.h>
 #include <helpers/RegionSave.h>
 #include <helpers/QuietNotify.h>
@@ -179,6 +180,7 @@ private:
   void sosFixLoop();
   void sosFixEnd();
   int sosBattery();
+  int sosFromButton();                // the screen's button gesture, through lou_sos_press (L22-C10a)
   ResendList _resends;                // private messages the radio tries again by itself
   void checkResends();
   void tellResend(uint8_t kind, uint32_t first_code, uint8_t attempt, uint32_t wait);

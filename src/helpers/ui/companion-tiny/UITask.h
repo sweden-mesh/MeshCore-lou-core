@@ -6,6 +6,7 @@
 #include <helpers/SensorManager.h>
 #include <helpers/BaseChatMesh.h>
 #include <helpers/SosMessage.h>
+#include <helpers/SosButton.h>
 #include <helpers/MultiSerialInterface.h>
 #include <Arduino.h>
 #include <helpers/sensors/LPPDataHelpers.h>
@@ -45,6 +46,15 @@ class UITask : public AbstractUITask {
   unsigned long _alert_expiry;
   SosHeard _sos_heard;   // lou: an alarm heard on #sos (helpers/SosMessage.h)
   void soundSosHeard();
+#ifdef LOU_COMPANION
+  bool sosButton(SosButton& button, bool pressed);   // lou: the alarm by button (helpers/SosButton.h)
+  #ifdef PIN_USER_BTN
+  SosButton _sos_btn;
+  #endif
+  #ifdef PIN_USER_BTN_ANA
+  SosButton _sos_btn_ana;
+  #endif
+#endif
   int _msgcount;
   unsigned long ui_started_at, next_batt_chck;
   int next_backlight_btn_check = 0;

@@ -885,6 +885,15 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   backlight_btn.begin();
 #endif
 
+#ifdef LOU_COMPANION
+  #ifdef PIN_USER_BTN
+  if ((int)(PIN_USER_BTN) >= 0) lou_sos_button_here = true;   // -1: none fitted
+  #endif
+  #ifdef PIN_USER_BTN_ANA
+  lou_sos_button_here = true;
+  #endif
+#endif
+
   _node_prefs = node_prefs;
   _auto_off = millis() + _node_prefs->ui_auto_off_delay * 1000;
   _backlight_off = millis() + _node_prefs->ui_backlight_delay * 1000;
@@ -1089,6 +1098,9 @@ bool UITask::isButtonPressed() const {
 
 void UITask::loop() {
   char c = 0;
+#if defined(LOU_COMPANION) && defined(PIN_USER_BTN)
+  if (lou_sos_button_here && sosButton(_sos_btn, _node_prefs->lou_sos_button && user_btn.isPressed())) user_btn.cancelClick();
+#endif
 #if UI_HAS_JOYSTICK
   int ev = user_btn.check();
   if (_locked) ev = handleLocked(ev, KEY_ENTER);
@@ -1162,6 +1174,9 @@ void UITask::loop() {
 #endif
 #if defined(PIN_USER_BTN_ANA)
   if (abs(millis() - _analogue_pin_read_millis) > 10) {
+#ifdef LOU_COMPANION
+    if (sosButton(_sos_btn_ana, _node_prefs->lou_sos_button && analog_btn.isPressed())) analog_btn.cancelClick();
+#endif
     int ev = analog_btn.check();
     if (ev == BUTTON_EVENT_CLICK) {
       c = checkDisplayOn(KEY_NEXT);
@@ -1441,3 +1456,33 @@ void UITask::soundSosHeard() {
   vibration.trigger();
 #endif
 }
+
+#ifdef LOU_COMPANION
+// lou: the alarm by button (helpers/SosButton.h, L22-C10a), before the button's own check(). True
+// when the press has become the alarm's and the screen must forget it. Not through notify(): the
+// quiet hours do not silence it, the owner's own buzzer switch does.
+bool UITask::sosButton(SosButton& button, bool pressed) {
+  SosButtonStep step = button.update(millis(), pressed, _node_prefs->lou_sos_button != 0);
+  if (step == SOS_BUTTON_NOTHING) return false;
+  if (step == SOS_BUTTON_SEND) {
+    int result = lou_sos_press ? lou_sos_press() : -1;
+    if (_display != NULL) {
+      if (!_display->isOn()) _display->turnOn(_node_prefs->ui_max_partial);
+      _auto_off = millis() + _node_prefs->ui_auto_off_delay * 1000;
+      _next_refresh = 100;
+    }
+    char text[24];
+    sosButtonText(result, text, sizeof(text));
+    showAlert(text, 3000);
+  #ifdef PIN_BUZZER
+    if (result == 0) buzzer.play("sent:d=1,o=7,b=120:c");
+  #endif
+    return false;
+  }
+  #ifdef PIN_BUZZER
+  buzzer.play("hold:d=16,o=7,b=240:c");
+  #endif
+  _sos_heard.stop();   // a press acknowledges an alarm heard
+  return step == SOS_BUTTON_ARM;
+}
+#endif

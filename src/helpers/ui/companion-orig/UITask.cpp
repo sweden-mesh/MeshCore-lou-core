@@ -108,6 +108,14 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   _userButtonAnalog->onLongPress([this]() { handleButtonLongPress(); });
   _userButtonAnalog->onAnyPress([this]() { handleButtonAnyPress(); });
 #endif
+#ifdef LOU_COMPANION
+  #ifdef PIN_USER_BTN
+  if ((int)(PIN_USER_BTN) >= 0) lou_sos_button_here = true;   // -1: none fitted
+  #endif
+  #ifdef PIN_USER_BTN_ANA
+  lou_sos_button_here = true;
+  #endif
+#endif
   ui_started_at = millis();
 }
 
@@ -483,11 +491,17 @@ void UITask::shutdown(bool restart){
 void UITask::loop() {
   #ifdef PIN_USER_BTN
     if (_userButton) {
+#ifdef LOU_COMPANION
+      if (lou_sos_button_here && sosButton(_sos_btn, _userButton->isPressed())) _userButton->cancelClick();
+#endif
       _userButton->update();
     }
   #endif
   #ifdef PIN_USER_BTN_ANA
     if (_userButtonAnalog) {
+#ifdef LOU_COMPANION
+      if (sosButton(_sos_btn_ana, _userButtonAnalog->isPressed())) _userButtonAnalog->cancelClick();
+#endif
       _userButtonAnalog->update();
     }
   #endif
@@ -649,3 +663,30 @@ void UITask::handleButtonLongPress() {
     shutdown();
   }
 }
+
+#ifdef LOU_COMPANION
+// lou: the alarm by button (helpers/SosButton.h, L22-C10a), before the button's own check(). True
+// when the press has become the alarm's and the screen must forget it. Not through notify(): the
+// quiet hours do not silence it, the owner's own buzzer switch does.
+bool UITask::sosButton(SosButton& button, bool pressed) {
+  SosButtonStep step = button.update(millis(), pressed, _node_prefs->lou_sos_button != 0);
+  if (step == SOS_BUTTON_NOTHING) return false;
+  if (step == SOS_BUTTON_SEND) {
+    int result = lou_sos_press ? lou_sos_press() : -1;
+    if (_display != NULL) {
+      if (!_display->isOn()) _display->turnOn();
+      _auto_off = millis() + AUTO_OFF_MILLIS;
+      _need_refresh = true;
+    }
+    sosButtonText(result, _alert, sizeof(_alert));
+  #ifdef PIN_BUZZER
+    if (result == 0) buzzer.play("sent:d=1,o=7,b=120:c");
+  #endif
+    return false;
+  }
+  #ifdef PIN_BUZZER
+  buzzer.play("hold:d=16,o=7,b=240:c");
+  #endif
+  return step == SOS_BUTTON_ARM;
+}
+#endif

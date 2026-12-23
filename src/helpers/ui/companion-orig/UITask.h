@@ -15,6 +15,11 @@
 
 #include "Button.h"
 
+#ifdef LOU_COMPANION
+  #include <helpers/LouCompanion.h>
+  #include <helpers/SosButton.h>
+#endif
+
 #ifdef HAS_DRV2605
   #include <helpers/ui/DRV2605Vibration.h>
 #endif
@@ -47,6 +52,16 @@ class UITask : public AbstractUITask {
 #endif
 #ifdef PIN_USER_BTN_ANA
   Button* _userButtonAnalog = nullptr;
+#endif
+
+#ifdef LOU_COMPANION
+  bool sosButton(SosButton& button, bool pressed);   // lou: the alarm by button (helpers/SosButton.h)
+  #ifdef PIN_USER_BTN
+  SosButton _sos_btn{BUTTON_CLICK_TIMEOUT_MS};
+  #endif
+  #ifdef PIN_USER_BTN_ANA
+  SosButton _sos_btn_ana{BUTTON_CLICK_TIMEOUT_MS};
+  #endif
 #endif
 
   void renderCurrScreen();

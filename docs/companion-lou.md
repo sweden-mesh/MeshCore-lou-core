@@ -31,7 +31,7 @@ Any other companion answers `Unknown command`. (The firmware's version is the st
 |---|---|---|
 | `power` | `power`, `power off\|recommended\|extreme`, `set power.<switch> on\|off`, `set power.rx off\|on\|deep` | [companion-power.md](companion-power.md) |
 | `lowbatt` | `get lowbatt`, `set lowbatt <mV>\|off` | [companion-power.md](companion-power.md) |
-| `sos` | `sos`, `sos <lat>,<lon>`, `sos clear` | below |
+| `sos` | `sos`, `sos <lat>,<lon>`, `sos clear`; on a radio with a usable button also `get sos.button`, `set sos.button on\|off` | below |
 | `resend` | `get resend`, `set resend 0..5` | below |
 | `waitsave` | `get waiting.save`, `set waiting.save off\|1..60` | below |
 | `bootquick` | `get boot.quick`, `set boot.quick on\|off` | below |
@@ -130,6 +130,34 @@ A radio with a buzzer, a vibration motor or a screen sounds an alarm it hears on
 Quiet hours and a connected app do not silence it; the owner's buzzer switch does (the screen and
 the vibration remain). An all-clear heard on `#sos` ends it. The channel must be in the radio's
 channel list, as for any channel it hears.
+
+### By the radio's own button
+
+`set sos.button on|off` (off by default; saved; `get sos.button` answers `> on` or `> off`) lets the
+owner send the alarm without a phone: **a short click, then press again and hold for 5 seconds**. It
+is the same `sos` as above: the radio's own fix or `no GPS`, one a minute, the second alarm when a
+fix comes.
+
+- The press must follow the click as fast as in a double click: within 0.28 s, on the radios without
+  menu pages (T1000-E, WisMesh Tag and others) 0.5 s.
+- With a buzzer it beeps from 0.8 s on, faster and faster, and gives one 2 s tone when the alarm is
+  sent. No long tone: not sent. Quiet hours do not silence this; a buzzer switched off stays silent.
+- A screen then shows `SOS sent`, `SOS: wait 42 s` (one was sent less than a minute ago) or
+  `SOS not sent`.
+- Released before the 5 s, nothing is sent, and from 0.8 s on the press does nothing else either. A
+  long press with no click before it, and a double click, do what they always did.
+- On radios with a joystick the button is the joystick's press. The click does at once what a
+  click does on the page shown, and the gesture also works while the keys are locked.
+
+There is no word for it in `has`: the `lou` line has no room for one more. Ask `get sos.button`: a
+radio with no usable button answers `Unknown command`. Those are:
+
+- no button in the image: Xiao S3 (without the Wio kit), C3, C6 and RP2040, RAK3112, RAK3x72, RAK11310, T-Impulse Plus,
+  Ikoka Nano, ThinkNode M9, Heltec CT62, Tlora C6, TETH Elite, Waveshare S3 LR1121 and RP2040, Wio
+  WM1110, Wio-E5, Tiny Relay, M5Stack C6L, Pico W, Meshimi, WHY2025 badge;
+- a button, but no code in the companion that reads it: Heltec WSL3, Heltec Mesh Solar, SenseCAP Solar,
+  ThinkNode M6, ThinkNode M7 (USB image), T-Echo Lite without its shell, Nucleo WL55JC;
+- a screen of its own that does not have the gesture: Heltec MeshPocket V2.
 
 ## Position privacy
 

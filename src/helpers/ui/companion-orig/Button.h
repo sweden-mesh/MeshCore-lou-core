@@ -37,6 +37,9 @@ public:
     void onLongPress(EventCallback callback) { _onLongPress = callback; }
     void onAnyPress(EventCallback callback) { _onAnyPress = callback; }
     
+    // Forget the present press and the clicks before it: no event comes of them
+    void cancelClick() { _state = IDLE; _clickCount = 0; }
+
     // State getters
     bool isPressed() const { return _currentState; }
     EventType getLastEvent() const { return _lastEvent; }

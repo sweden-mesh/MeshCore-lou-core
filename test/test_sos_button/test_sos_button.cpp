@@ -1,0 +1,241 @@
+#include <gtest/gtest.h>
+#include <vector>
+#include "helpers/SosButton.h"
+
+// A button looked at every 5 ms, and what came of it.
+struct Bench {
+  SosButton button;
+  uint32_t now;
+  bool enabled = true;
+  int armed = 0, beeps = 0, sent = 0;
+  uint32_t armed_at = 0, sent_at = 0;
+  std::vector<uint32_t> beep_at;
+
+  explicit Bench(uint32_t start = 100000, uint32_t gap = SOS_BUTTON_GAP_MILLIS) : button(gap), now(start) { hold(false, 50); }
+
+  void look(bool pressed) {
+    switch (button.update(now, pressed, enabled)) {
+      case SOS_BUTTON_ARM: armed++; armed_at = now; beep_at.push_back(now); break;
+      case SOS_BUTTON_BEEP: beeps++; beep_at.push_back(now); break;
+      case SOS_BUTTON_SEND: sent++; sent_at = now; break;
+      default: break;
+    }
+  }
+  void hold(bool pressed, uint32_t millis) {
+    for (uint32_t t = 0; t < millis; t += 5) { look(pressed); now += 5; }
+  }
+  void press(uint32_t millis) { hold(true, millis); }
+  void pause(uint32_t millis) { hold(false, millis); }
+};
+
+TEST(SosButton, AClickThenFiveSecondsSendsOnce) {
+  Bench b;
+  b.press(100);
+  b.pause(150);
+  uint32_t pressed_at = b.now;
+  b.press(20000);
+  b.pause(1000);
+  EXPECT_EQ(1, b.sent);
+  EXPECT_EQ(1, b.armed);
+  EXPECT_EQ(pressed_at + 5000, b.sent_at);
+  EXPECT_LT(b.beep_at.back(), b.sent_at) << "no beep after it was sent";
+}
+
+TEST(SosButton, AHoldAloneIsTheScreensLongPress) {
+  Bench b;
+  b.press(20000);
+  b.pause(1000);
+  EXPECT_EQ(0, b.sent);
+  EXPECT_EQ(0, b.armed) << "the screen must not be told to forget it";
+}
+
+TEST(SosButton, ReleasedAt4900SendsNothing) {
+  Bench b;
+  b.press(100);
+  b.pause(150);
+  b.press(4900);
+  b.pause(3000);
+  EXPECT_EQ(0, b.sent);
+  EXPECT_EQ(1, b.armed);
+}
+
+TEST(SosButton, ReleasedJustBeforeTheEndSendsNothing) {
+  Bench b;
+  b.press(100);
+  b.pause(150);
+  b.press(4990);   // the release is not yet debounced when the 5 s are over
+  b.pause(3000);
+  EXPECT_EQ(0, b.sent);
+}
+
+TEST(SosButton, AnAbortedHoldIsNoClickForTheNext) {
+  Bench b;
+  b.press(100);
+  b.pause(150);
+  b.press(3000);
+  b.pause(150);
+  b.press(6000);
+  EXPECT_EQ(0, b.sent);
+}
+
+TEST(SosButton, TooLongAPauseIsTwoSeparatePresses) {
+  Bench b;
+  b.press(100);
+  b.pause(285);
+  b.press(8000);
+  EXPECT_EQ(0, b.sent);
+  EXPECT_EQ(0, b.armed);
+
+  Bench in_time;
+  in_time.press(100);
+  in_time.pause(280);
+  in_time.press(8000);
+  EXPECT_EQ(1, in_time.sent);
+}
+
+TEST(SosButton, TheCallersOwnWindow) {
+  Bench b(100000, 500);
+  b.press(100);
+  b.pause(450);
+  b.press(8000);
+  EXPECT_EQ(1, b.sent);
+}
+
+TEST(SosButton, ALongFirstPressIsNoClick) {
+  Bench b;
+  b.press(600);
+  b.pause(150);
+  b.press(8000);
+  EXPECT_EQ(0, b.sent);
+}
+
+TEST(SosButton, OffNeverSends) {
+  Bench b;
+  b.enabled = false;
+  b.press(100);
+  b.pause(150);
+  b.press(8000);
+  EXPECT_EQ(0, b.sent);
+  EXPECT_EQ(0, b.armed);
+}
+
+TEST(SosButton, SwitchedOffDuringTheHoldEndsIt) {
+  Bench b;
+  b.press(100);
+  b.pause(150);
+  b.press(3000);
+  b.enabled = false;
+  b.press(10);
+  b.enabled = true;
+  b.press(8000);
+  EXPECT_EQ(0, b.sent);
+}
+
+TEST(SosButton, ABouncingContactIsNotAClick) {
+  Bench b;
+  b.press(10);   // the contact bounces as it closes
+  b.pause(10);
+  b.press(10);
+  b.pause(5);
+  b.press(8000);
+  b.pause(10);   // and as it opens
+  b.press(10);
+  b.pause(1000);
+  EXPECT_EQ(0, b.sent);
+  EXPECT_EQ(0, b.armed);
+}
+
+TEST(SosButton, ABounceDuringTheHoldDoesNotEndIt) {
+  Bench b;
+  b.press(100);
+  b.pause(150);
+  b.press(2000);
+  b.pause(10);
+  b.press(4000);
+  EXPECT_EQ(1, b.sent);
+}
+
+TEST(SosButton, DoubleClicksStayTheScreens) {
+  Bench b;
+  for (int i = 0; i < 5; i++) {
+    b.press(100);
+    b.pause(150);
+    b.press(i * 100);
+    b.pause(1000);
+  }
+  EXPECT_EQ(0, b.armed);
+  EXPECT_EQ(0, b.sent);
+}
+
+TEST(SosButton, ArmsBeforeTheScreensLongPress) {
+  Bench b;
+  b.press(100);
+  b.pause(150);
+  uint32_t pressed_at = b.now;
+  b.press(2000);
+  EXPECT_EQ(1, b.armed);
+  EXPECT_LT(b.armed_at - pressed_at, 1000u) << "user_btn's long press is 1000 ms";
+}
+
+TEST(SosButton, BeepsFasterAndFaster) {
+  Bench b;
+  b.press(100);
+  b.pause(150);
+  b.press(5000);
+  ASSERT_GT(b.beep_at.size(), 8u);
+  for (size_t i = 2; i < b.beep_at.size(); i++) {
+    EXPECT_LE(b.beep_at[i] - b.beep_at[i - 1], b.beep_at[i - 1] - b.beep_at[i - 2]);
+  }
+  size_t n = b.beep_at.size();
+  EXPECT_LT(2 * (b.beep_at[n - 1] - b.beep_at[n - 2]), b.beep_at[1] - b.beep_at[0]);
+}
+
+TEST(SosButton, TimeItWasNotLookedAtIsNotHeld) {
+  Bench b;
+  b.press(100);
+  b.pause(150);
+  b.press(1000);
+  b.now += 10000;   // the screen refreshes; the button may have been let go meanwhile
+  b.press(3900);
+  EXPECT_EQ(0, b.sent);
+  b.press(200);
+  EXPECT_EQ(1, b.sent);
+}
+
+TEST(SosButton, AcrossTheMillisWrap) {
+  // the wrap at every 50 ms of the gesture: in the click, the pause, the hold
+  for (uint32_t before = 50; before < 5400; before += 50) {
+    Bench b(0u - before);
+    b.press(100);
+    b.pause(150);
+    uint32_t pressed_at = b.now;
+    b.press(4900);
+    EXPECT_EQ(0, b.sent) << before;
+    b.press(1000);
+    EXPECT_EQ(1, b.sent) << before;
+    EXPECT_EQ(5000u, b.sent_at - pressed_at) << before;
+    EXPECT_GT(b.beeps, 8) << before;
+    EXPECT_LT(b.beeps, 20) << before;
+  }
+}
+
+TEST(SosButton, TheLineOnTheScreen) {
+  char text[24];
+  sosButtonText(0, text, sizeof(text));
+  EXPECT_STREQ("SOS sent", text);
+  sosButtonText(42, text, sizeof(text));
+  EXPECT_STREQ("SOS: wait 42 s", text);
+  sosButtonText(-1, text, sizeof(text));
+  EXPECT_STREQ("SOS not sent", text);
+}
+
+TEST(SosButton, TheSettingIsOnOrOff) {
+  EXPECT_EQ(1, sosButtonParse("on"));
+  EXPECT_EQ(0, sosButtonParse("off"));
+  for (const char* bad : { "", "o", "ON", "1", "on ", "offf" }) EXPECT_EQ(-1, sosButtonParse(bad)) << bad;
+}
+
+int main(int argc, char** argv) {
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

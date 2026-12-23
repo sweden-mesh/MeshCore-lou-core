@@ -2421,6 +2421,26 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
     return true;
   }
 
+#ifdef LOU_COMPANION
+  // lou: the alarm by the radio's own button (helpers/SosButton.h). `get sos.button`,
+  // `set sos.button on|off`; unknown on a radio whose screen code watches no button.
+  if (lou_sos_button_here && strcmp(command, "get sos.button") == 0) {
+    strcpy(reply, _prefs.lou_sos_button ? "> on" : "> off");
+    return true;
+  }
+  if (lou_sos_button_here && memcmp(command, "set sos.button ", 15) == 0) {
+    int on = sosButtonParse(&command[15]);
+    if (on < 0) {
+      strcpy(reply, "Error, use on or off");
+    } else {
+      _prefs.lou_sos_button = (uint8_t)on;
+      savePrefs();
+      strcpy(reply, on ? "> on" : "> off");
+    }
+    return true;
+  }
+#endif
+
   // lou: quieter notifications (helpers/QuietNotify.h). `get quiet`, `set quiet.app on|off`,
   // `set quiet.hours off|HH:MM-HH:MM` (local time, by the tz setting).
   if (strcmp(command, "get quiet") == 0) {
@@ -3199,6 +3219,19 @@ int MyMesh::sosBattery() {
   return sosBatteryPercent(board.getBattMilliVolts(), BATT_MIN_MILLIVOLTS, BATT_MAX_MILLIVOLTS);
 }
 
+#ifdef LOU_COMPANION
+bool lou_sos_button_here = false;
+int (*lou_sos_press)() = NULL;
+
+// lou: the console's own `sos`. Never with a timestamp of 0, which is the serial console's.
+int MyMesh::sosFromButton() {
+  char reply[166];
+  int wait = (int)_sos_limit.waitSeconds(millis());
+  handleCommand("sos", 1, reply);
+  return reply[0] == '>' ? 0 : wait > 0 ? wait : -1;
+}
+#endif
+
 // The wait is over: a GPS the alarm switched on goes off again.
 void MyMesh::sosFixEnd() {
   _sos_fix.stop();
@@ -3402,6 +3435,9 @@ void MyMesh::loadWaitingMessages() {
   }
   lou_before_power_off = []() { the_mesh.saveWaitingMessages(); };
   lou_notify_silenced = []() { return the_mesh.notifySilencedNow(); };
+#ifdef LOU_COMPANION
+  lou_sos_press = []() { return the_mesh.sosFromButton(); };
+#endif
 }
 
 void MyMesh::checkLowBattery() {
