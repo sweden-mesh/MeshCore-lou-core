@@ -14,7 +14,7 @@ The ESP32 Arduino core comes with its ESP-IDF libraries prebuilt, and the stock 
   the framework copied with the new libraries in it.
 
 - `fetch-core.sh <work dir>`: the libraries as they were built once, fetched from a pre-release of
-  sweden-mesh/MeshCore-lou (`esp32-core-2.0.17-pm1`, 91 MB), checked against the checksum in the
+  sweden-mesh/MeshCore-lou-core (`esp32-core-2.0.17-pm1`, 91 MB), checked against the checksum in the
   script, and packaged. This is what a release build and CI use; `build-core.sh` is how that file
   was made and how the next one is.
 

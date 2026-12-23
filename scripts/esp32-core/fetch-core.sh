@@ -1,6 +1,6 @@
 #!/bin/bash
 # Fetch the libraries of lou's ESP32 core as they were built once (build-core.sh) and published as
-# a file of a pre-release in sweden-mesh/MeshCore-lou, check the file against the checksum kept
+# a file of a pre-release in sweden-mesh/MeshCore-lou-core, check the file against the checksum kept
 # here, and make the packages directory (package-core.sh):
 #
 #   scripts/esp32-core/fetch-core.sh <work dir>           S3, C3, classic ESP32 (Arduino-ESP32 2.0.17)
@@ -24,7 +24,7 @@ case "${2:-}" in
     RELEASE=esp32-core-c6-3.1.3-pm1 ;;
   *) echo "not a core: $2 (none, or esp32c6)" >&2; exit 2 ;;
 esac
-URL="${LOU_ESP32_CORE_URL:-https://github.com/sweden-mesh/MeshCore-lou/releases/download/$RELEASE/$NAME}"
+URL="${LOU_ESP32_CORE_URL:-https://github.com/sweden-mesh/MeshCore-lou-core/releases/download/$RELEASE/$NAME}"
 
 mkdir -p "$WORK"
 cd "$WORK"
