@@ -25,6 +25,7 @@ public:
   virtual LocationProvider* getLocationProvider() { return NULL; }
   virtual bool isGPSDetected() const { return false; }
   virtual void setQuickStart(bool on) { }   // lou: helpers/BootQuick.h, before begin()
+  virtual bool gpsLookPending() const { return false; }   // lou: helpers/GpsLateDetect.h
 
   // Helper functions to manage setting by keys (useful in many places ...)
   const char* getSettingByKey(const char* key) {

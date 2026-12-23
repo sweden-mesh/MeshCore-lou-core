@@ -64,6 +64,9 @@ public:
     virtual void drain() { }
     virtual bool detect(uint32_t timeout_ms) { return false; }
     virtual bool keepEnabledAfterDetection() const { return false; }
+    // lou: detect() only listens, so it can be asked again and again from the loop. False where one
+    // look blocks (the RAK I2C probe: three power pins, a second each).
+    virtual bool detectsByListening() const { return true; }
     // Power on, detect, then leave the GPS on or off as the board wants.
     // Returns true if a GPS is present.
     virtual bool autoDetect() {

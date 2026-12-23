@@ -151,6 +151,8 @@ public:
         return true;
     }
 
+    bool detectsByListening() const override { return false; }   // lou
+
     bool keepEnabledAfterDetection() const override {
 #ifdef FORCE_GPS_ALIVE
         return true;

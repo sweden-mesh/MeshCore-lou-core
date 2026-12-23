@@ -147,6 +147,10 @@ static void loopDuringDisplayRefresh();
   #define LOU_BOOT_MARK(step)
 #endif
 
+#if defined(LOU_COMPANION) && ENV_INCLUDE_GPS == 1
+static bool gps_prefs_due = false;   // lou: applyGpsPrefs() waits for the look (helpers/GpsLateDetect.h)
+#endif
+
 void setup() {
   Serial.begin(115200);
   LOU_BOOT_MARK("serial");
@@ -346,6 +350,12 @@ void setup() {
   sensors.begin();
 
 #if ENV_INCLUDE_GPS == 1
+#ifdef LOU_COMPANION
+  // The saved setting switches the GPS itself, on or off, and one that is off is never heard: while
+  // it is still being looked for the setting waits for the end of the look, stock's order.
+  gps_prefs_due = sensors.gpsLookPending();
+  if (!gps_prefs_due)
+#endif
   the_mesh.applyGpsPrefs();
 #endif
 
@@ -367,6 +377,12 @@ static void loopCore() {
   the_mesh.loop();
   interface_manager.loop();
   sensors.loop();
+#if defined(LOU_COMPANION) && ENV_INCLUDE_GPS == 1
+  if (gps_prefs_due && !sensors.gpsLookPending()) {
+    gps_prefs_due = false;
+    the_mesh.applyGpsPrefs();
+  }
+#endif
 }
 
 #if defined(DISPLAY_CLASS) && defined(EINK_REFRESH_LOOP)

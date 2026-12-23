@@ -9,8 +9,8 @@
 // is answered at once and a GPS that is there is found as soon as it speaks.
 //
 // What setup used to settle before the companion applied its saved settings is now settled
-// later, so a "gps" setting that arrives while the look is still on (the saved one, from
-// `applyGpsPrefs`, a few milliseconds after setup) is remembered and applied when the GPS is
+// later: the saved settings are applied when the look has ended (gpsLookPending, main.cpp), and a
+// "gps" setting from the app while the look is still on is remembered and applied when the GPS is
 // heard; with no GPS it is dropped, as stock drops it for a board it found none on.
 //
 // Pure, host-tested in test_lou_companion.

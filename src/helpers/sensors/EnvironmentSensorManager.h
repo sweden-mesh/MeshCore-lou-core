@@ -40,6 +40,7 @@ protected:
 public:
 #ifdef LOU_COMPANION
   void setQuickStart(bool on) override { quick_start = on; }
+  bool gpsLookPending() const override { return gps_late.pending; }
 #endif
   #if ENV_INCLUDE_GPS
   EnvironmentSensorManager(LocationProvider &location): _location(&location){};

@@ -714,7 +714,8 @@ void EnvironmentSensorManager::initBasicGPS() {
   // lou-22 (L22-X33): stock waits up to 5 s here for a GPS to speak, and the app with it.
   // With `boot.quick` on (the default) it is switched on now and the 5 s of listening happen in
   // the loop (stepLateGps); off, the wait stays here, as stock.
-  if (quick_start) {
+  // A GPS that one long look settles is settled here, as stock.
+  if (quick_start && _location->detectsByListening()) {
     _location->setGpsOn(true);
     gpsLateStart(&gps_late, millis());
     return;
