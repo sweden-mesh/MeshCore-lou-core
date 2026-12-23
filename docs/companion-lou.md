@@ -39,8 +39,8 @@ Any other companion answers `Unknown command`. (The firmware's version is the st
 | `quiet` | `get quiet`, `set quiet.app on\|off`, `set quiet.hours off\|HH:MM-HH:MM` | below |
 | `privacy` | `get pos.round`, `set pos.round off\|100\|500\|1000` | below |
 | `block` | `block`, `block key <hex>`, `block name <name>`, `block del <n>`, `block clear` | below |
-| `region` | none: the stock default-scope frames (`CMD_SET_DEFAULT_FLOOD_SCOPE` with the name `<auto>` to learn, a name to pin, empty to switch off) | [auto-scope-guide.md](auto-scope-guide.md) |
-| `usb` | none: the image also serves the app over USB serial; the connection that last connected or last sent a frame is the one answered | [fork.md](fork.md) |
+| `region` | none: the stock default-scope frames (`CMD_SET_DEFAULT_FLOOD_SCOPE` with the name `<auto>` to learn, a name to pin, empty to switch off) | [auto-scope-guide.md](https://github.com/sweden-mesh/lou-lib/blob/main/docs/auto-scope-guide.md) |
+| `usb` | none: the image also serves the app over USB serial; the connection that last connected or last sent a frame is the one answered | [fork.md](https://github.com/sweden-mesh/lou-lib/blob/main/docs/fork.md) |
 | `wifi` | the stock `set wifi.ssid`, `set wifi.pwd`, `set wifi.enabled` | MeshCore's `companion_cli.md` |
 
 Later releases add words. An app written for lou-22 shows nothing for a word it does not know.
@@ -193,7 +193,7 @@ for absent ones takes about 1.7 s more off every start, with no setting.
 ## A learned region on flash
 
 `set region.save on|off` (off by default; saved) decides where a region the radio learned
-([auto-scope-guide.md](auto-scope-guide.md)) is kept. Off, it stays in memory: after a start the
+([auto-scope-guide.md](https://github.com/sweden-mesh/lou-lib/blob/main/docs/auto-scope-guide.md)) is kept. Off, it stays in memory: after a start the
 radio learns it again, within about a minute where repeaters answer (it asks 30 s after the
 start), else at the next beacon, 5 to 10 minutes. On, it is written to flash too, at most once
 every 10 minutes, and is there at once after a start. A region the owner set is always written.
@@ -207,6 +207,6 @@ clock cannot be the present (after 1 January 2050, or more than ten years after 
 day): then it takes an earlier time too, so an app can mend a radio whose clock ran ahead. A
 contact stamp that cannot be a time is read as 1 March 2026, so the contact is still listed, and
 it no longer sets the clock at start. The repeater side and the reasons are in
-[upkeep.md](upkeep.md), "A clock that cannot be the present".
+[upkeep.md](https://github.com/sweden-mesh/lou-lib/blob/main/docs/upkeep.md), "A clock that cannot be the present".
 
 Every answer is at most 160 characters. An error starts with `Error`.

@@ -3,11 +3,11 @@
 A lou companion is MeshCore's companion firmware with additions. It speaks the stock companion
 protocol, so every app works with it; the additions are reached with console commands
 ([companion-lou.md](companion-lou.md), for app writers). One image per board serves Bluetooth and
-USB, and Wi-Fi on the boards where MeshCore puts it ([fork.md](fork.md)).
+USB, and Wi-Fi on the boards where MeshCore puts it ([fork.md](https://github.com/sweden-mesh/lou-lib/blob/main/docs/fork.md)).
 
 | addition | what it does | reference |
 |---|---|---|
-| auto region | learns the region the repeaters nearby declare, also on the move | [auto-scope-guide.md](auto-scope-guide.md) |
+| auto region | learns the region the repeaters nearby declare, also on the move | [auto-scope-guide.md](https://github.com/sweden-mesh/lou-lib/blob/main/docs/auto-scope-guide.md) |
 | power saving | eight switches and the profiles off, recommended, extreme | [companion-power.md](companion-power.md) |
 | low battery | powers itself off before the cell is drained flat | [companion-power.md](companion-power.md) |
 | waiting messages | kept across a dropped link and a power-off | [companion-lou.md](companion-lou.md) |

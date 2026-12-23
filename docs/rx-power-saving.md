@@ -7,7 +7,7 @@ draws: IoTThinks measured a RAK4631 at 0.9 to 6.0 mA with it against 6.0 mA with
 
 The feature is IoTThinks' **PowerSaving 18** (`IoTThinks/MeshCore`, branch `PowerSaving-v18`,
 by Kevin Le / IoTThinks; the SX1262 timer workaround by Jarosław Domański), taken into the core
-images (`fork/core`) of this fork with its own commands and settings. MIT, as MeshCore.
+images (MeshCore-lou-core) of this fork with its own commands and settings. MIT, as MeshCore.
 
 ## Off until you switch it on
 
@@ -66,7 +66,7 @@ saving measures the noise floor (5 s a minute in continuous RX) the processor st
 
 ## What it does around this fork's features
 
-- **Reports.** A node reporting to an Observer node (`docs/mqtt-control.md`, "Reporting to an
+- **Reports.** A node reporting to an Observer node ([mqtt-control.md](https://github.com/sweden-mesh/lou-lib/blob/main/docs/mqtt-control.md), "Reporting to an
   Observer node nearby") keeps its receiver awake from each try until 3.2 s after it has gone
   out, the latest a zero-hop ack starts, so the ack never meets a sleeping radio.
 - **The control plane.** `set radio.rxps ...` is a radio setting: refused over MQTT and the
@@ -85,7 +85,7 @@ PowerSaving 18's release notes (30 Oct 2026) report an RX problem on the T-Echo 
 ## Building without it
 
 `-DNO_RX_POWERSAVING=1` leaves it out: the wrappers compile to MeshCore's own code. The flash it
-costs, `arrc`, measured on `fork/core`:
+costs, `arrc`, measured on the core base:
 
 | board | flash without | with | cost |
 |---|---|---|---|
