@@ -162,8 +162,9 @@ bool Fork::handleOtaCommand(char* command, char* reply) {
     } else {
       strcpy(last, _ota_last_result[0] ? _ota_last_result : "(none yet)");
     }
+    // The channel the next check reads (`ota branch`), not the one compiled in.
     snprintf(reply, 160, "> channel %s, auto %s/%uh, last check %s, next %s",
-            OTA_MANIFEST_BASE, _ota_auto ? "on" : "off", (unsigned)_ota_check_hours,
+            ota_resolve_base(_mesh._prefs.ota_channel), _ota_auto ? "on" : "off", (unsigned)_ota_check_hours,
             last, _ota_auto_start_at ? "scheduled" : "-");
 #else
     strcpy(reply, "> no channel in this build (built without build.sh)");

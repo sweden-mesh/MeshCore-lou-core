@@ -95,9 +95,12 @@ class Fork {
 #ifdef FORK_MESH_CLOCK
   uint16_t _clock_taken = 0;                   // times the owner's mesh clock set this one
   uint8_t _clock_from[4] = {0};
+  MeshClockBack _clock_back = {};              // ... and set it back
 
   bool commandKey(uint8_t key[PUB_KEY_SIZE]);
-  uint16_t meshClockTagOf(const uint8_t* command_key, const uint8_t* node_key, uint32_t timestamp);
+  bool clockFromServer();
+  uint16_t meshClockTagOf(const uint8_t* command_key, const uint8_t* node_key, uint32_t timestamp,
+                          bool ntp = false);
 #endif
 #ifndef WITH_MQTT_BRIDGE
   UpkeepWatch _watch;                          // the Observer has its own, radio.watchdog
