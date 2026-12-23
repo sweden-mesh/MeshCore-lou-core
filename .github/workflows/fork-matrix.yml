@@ -1,7 +1,8 @@
-# This base's images for every board (TODO 22a ruling 16): asarrc, and asar and asrc on the boards
-# asarrc does not fit, x the curated core boards (scripts/boards-core.txt), and from lou-22 the
-# companion images (scripts/boards-companion.txt). The host suites first. One job per board with
-# its combinations built in turn, one per companion (lou-lib tools/ci-plan.sh), to stay under
+# This base's images for every board (TODO 22a ruling 16): asarrc x the curated core
+# boards (scripts/boards-core.txt), on the boards it does not fit every combination that does
+# (lou-lib tools/board-images.txt), and from lou-22 the companion images
+# (scripts/boards-companion.txt). The host suites first. One job per board with its combinations
+# built in turn, one per companion (lou-lib tools/ci-plan.sh), to stay under
 # GitHub's 256 jobs in a matrix. The ESP32 companions are built against lou's own ESP32 core,
 # fetched and checked by scripts/esp32-core/fetch-core.sh.
 #

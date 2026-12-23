@@ -11,9 +11,10 @@ mesh, auto-scope and upkeep. It is kept by sweden-mesh and is not the official M
 - **Upstream:** meshcore-dev/MeshCore's `repeater-v*` release tags (`repeater-v1.19.0` today).
   `.github/workflows/upstream.yml` turns a newer tag into a branch and a pull request; it never
   merges or releases.
-- **Images:** 98 repeater boards (ESP32, nRF52, RP2040, STM32): one `asarrc` image each on 94 of
-  them, each feature off until a setting switches it on, and `asar` or `asrc` on the 4 STM32WLE5
-  boards, where the full image does not fit; and a `co` companion image for 90 boards
+- **Images:** 98 repeater boards (ESP32, nRF52, RP2040, STM32): one `asarrc` image each on 91 of
+  them, each feature off until a setting switches it on, and on the 3 ESP32-C3 and the 4 STM32WLE5
+  boards, where the full image does not fit, one for every combination that does
+  ([fork.md](https://github.com/sweden-mesh/lou-lib/blob/main/docs/fork.md)); and a `co` companion image for 90 boards
   ([companion.md](docs/companion.md)). An image names itself in the file and in `ver`:
   `<board>-<mcu>-v<MeshCore version>-lou-<nn>-<features>-<hash>`.
 - **Updates:** none over the air. A node is updated by flashing a newer file by cable, or over
