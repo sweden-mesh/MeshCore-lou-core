@@ -19,7 +19,7 @@ on:
         default: main
       revision:
         description: "the revision, lou-<nn>"
-        default: lou-24rc1
+        default: lou-24rc2
       release_pubkey:
         description: "the release key's public half (64 hex), baked into every image"
         default: 38A263C44AF0E60E766AEF4A2D985ECE2FC16FFC533BF453A37FF4CF15A9325C
