@@ -33,7 +33,7 @@ which the stock build does not.
 Building an image against it needs no change to `platformio.ini`:
 
     PLATFORMIO_PACKAGES_DIR=<work dir>/packages pio run -e heltec_v4_companion_radio_ble
-    LOU_ESP32_CORE=<work dir>/packages scripts/build-matrix.sh -k companion   # ESP32 companions only
+    LOU_ESP32_CORE=<work dir>/packages tools/lou-tool.sh build-matrix.sh -k companion   # ESP32 companions only
 
 ## The ESP32-C6
 

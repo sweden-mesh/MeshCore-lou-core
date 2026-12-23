@@ -5,7 +5,7 @@
 #
 #   scripts/esp32-core/fetch-core.sh <work dir>           S3, C3, classic ESP32 (Arduino-ESP32 2.0.17)
 #   scripts/esp32-core/fetch-core.sh <work dir> esp32c6   the C6 (Arduino-ESP32 3.1.3, build-core-c6.sh)
-#   LOU_ESP32_CORE=<work dir>/packages scripts/build-matrix.sh -k companion ...
+#   LOU_ESP32_CORE=<work dir>/packages tools/lou-tool.sh build-matrix.sh -k companion ...
 #
 # A new build of the core gets a new file name and a new checksum in this script: a published file
 # is never replaced.

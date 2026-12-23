@@ -43,7 +43,7 @@ for the rows marked *on*.
 
 Measured 2026-12-05, Bluetooth companion image per board, both built as a release image is: the
 board's debug output off and the ESP32 core's own log off. *Stock* is MeshCore's tag
-companion-v1.19.0 (a2921870); *lou* is this branch at eb31e182 built by `scripts/build-matrix.sh -k
+companion-v1.19.0 (a2921870); *lou* is this branch at eb31e182 built by `tools/lou-tool.sh build-matrix.sh -k
 companion` (`-DLOU_COMPANION=1 -DENABLE_USB_INTERFACE=1`, the Heltec V4 on lou's own ESP32 core).
 Bytes.
 

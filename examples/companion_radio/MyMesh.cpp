@@ -2602,7 +2602,7 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
   }
 
 #ifdef LOU_TEST_COMMANDS
-  // lou: bench-only commands, never in a release image (scripts/build-matrix.sh refuses the flag).
+  // lou: bench-only commands, never in a release image (lou-lib's tools/build-matrix.sh refuses the flag).
   // `test file <path>`: whether a file is there and its size. `test save waiting`: what a power-off
   // saves. `test damage key|prefs`: the first copy cut to half its size, for the second copies.
   if (memcmp(command, "test file ", 10) == 0) {

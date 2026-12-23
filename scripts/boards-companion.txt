@@ -1,5 +1,5 @@
 # The companion boards (lou-22): every Bluetooth companion env of this MeshCore, upstream's env
-# names, one per line. Built by `scripts/build-matrix.sh -k companion`. The Bluetooth env is the
+# names, one per line. Built by `tools/lou-tool.sh build-matrix.sh -k companion`. The Bluetooth env is the
 # one the combined image grows from (Bluetooth and USB in one file); envs upstream switches off
 # with a trailing underscore are left out.
 #
