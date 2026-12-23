@@ -455,8 +455,12 @@ void loop() {
     #endif
   #else
     PowerConditions power_now = { wifi_on, repeating, false, gps_fixing };
-    (void)nobody;   // on this chip idle has nothing to give up yet
     uint16_t in_force = powerInForce(the_mesh.getNodePrefs()->lou_power, POWER_FAMILY_HERE, power_now);
+    #if defined(NRF52_PLATFORM) && defined(BLE_PIN_CODE)
+    bluetooth_interface.setAdvertisingIdle(nobody && (in_force & POWER_SW_IDLE) != 0);
+    #else
+    (void)nobody;   // on this chip idle has nothing to give up
+    #endif
   #endif
     the_mesh.applyPowerRx(powerRxLevel(in_force));
     the_mesh.applyPowerLna((in_force & POWER_SW_LNA_OFF) != 0);

@@ -4,9 +4,9 @@ A lou companion has one switch per power-saving feature and three profiles that 
 is the reference for the console commands; an app sends them over the companion protocol's console
 frame (`CMD_RUN_CLI_COMMAND`, protocol 14 and later).
 
-**State of the work:** the settings, the profiles and the commands are in, and the ESP32 switches
-every switch does its work on ESP32 boards. On nRF52 boards `idle` changes nothing yet (the chip
-already sleeps by itself; its slower advertising is still to do).
+**State of the work:** the settings, the profiles and the commands are in, and every switch does its
+work on ESP32 boards. On nRF52 boards the chip already sleeps by itself, and `idle` only makes the radio
+advertise once a second instead of every 152.5 ms. That is reckoned to save about 0.07 mA (not measured).
 
 ## Commands
 

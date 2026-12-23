@@ -34,6 +34,9 @@ class SerialBLEInterface : public BaseSerialInterface {
   void shiftRecvQueueLeft();
   bool isValidConnection(uint16_t handle, bool requireWaitingForSecurity = false) const;
   bool isAdvertising() const;
+#ifdef LOU_COMPANION
+  bool _adv_idle = false;
+#endif
   static void onConnect(uint16_t connection_handle);
   static void onDisconnect(uint16_t connection_handle, uint8_t reason);
   static void onSecured(uint16_t connection_handle);
@@ -67,6 +70,10 @@ public:
   bool isEnabled() const override { return _isEnabled; }
   bool isConnected() const override;
   bool isWriteBusy() const override;
+#ifdef LOU_COMPANION
+  // lou: nobody has been connected for a while and the idle switch is on: advertise once a second.
+  void setAdvertisingIdle(bool idle);
+#endif
   size_t writeFrame(const uint8_t src[], size_t len) override;
   size_t checkRecvFrame(uint8_t dest[]) override;
 };

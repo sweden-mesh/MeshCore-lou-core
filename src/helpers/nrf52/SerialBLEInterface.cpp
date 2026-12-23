@@ -1,4 +1,7 @@
 #include "SerialBLEInterface.h"
+#ifdef LOU_COMPANION
+  #include "../BleLinkPace.h"
+#endif
 #include <stdio.h>
 #include <string.h>
 #include "ble_gap.h"
@@ -249,6 +252,23 @@ bool SerialBLEInterface::isAdvertising() const {
   uint32_t err_code = sd_ble_gap_adv_addr_get(0, &adv_addr);
   return (err_code == NRF_SUCCESS);
 }
+
+#ifdef LOU_COMPANION
+// Stock advertises every 20 ms for 30 s after a start or a disconnect, then every 152.5 ms. Idle is
+// once a second with no fast half minute. Advertising that is running is started again, or the new
+// interval would wait for the next phone to come and go; with a phone on the link, or pairing, only
+// the interval is set, and the disconnect starts with it.
+void SerialBLEInterface::setAdvertisingIdle(bool idle) {
+  if (idle == _adv_idle) return;
+  _adv_idle = idle;
+  const uint16_t slow = blePaceUnits(BLE_PACE_ADV_IDLE_MS, 625);
+  Bluefruit.Advertising.setInterval(idle ? slow : BLE_ADV_INTERVAL_MIN, idle ? slow : BLE_ADV_INTERVAL_MAX);
+  if (_isEnabled && _conn_handle == BLE_CONN_HANDLE_INVALID) {
+    Bluefruit.Advertising.stop();
+    Bluefruit.Advertising.start(0);
+  }
+}
+#endif
 
 void SerialBLEInterface::enable() {
   if (_isEnabled) return;
