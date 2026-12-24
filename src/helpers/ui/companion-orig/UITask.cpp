@@ -670,6 +670,15 @@ void UITask::handleButtonLongPress() {
 // quiet hours do not silence it, the owner's own buzzer switch does.
 bool UITask::sosButton(SosButton& button, bool pressed) {
   SosButtonStep step = button.update(millis(), pressed, _node_prefs->lou_sos_button != 0);
+  int count = button.takeCount();
+  if (_display != NULL && button.counting()) _next_refresh = millis() + 1000;   // the number stays until the next one
+  if (count != 0 && _display != NULL && (count < 0 || !_display->isEink())) {
+    sosButtonCountText(count, _alert, sizeof(_alert));
+    if (!_display->isOn()) _display->turnOn();
+    _auto_off = millis() + AUTO_OFF_MILLIS;
+    _need_refresh = true;
+    _next_refresh = 0;
+  }
   if (step == SOS_BUTTON_NOTHING) return false;
   if (step == SOS_BUTTON_SEND) {
     int result = lou_sos_press ? lou_sos_press() : -1;
@@ -677,6 +686,7 @@ bool UITask::sosButton(SosButton& button, bool pressed) {
       if (!_display->isOn()) _display->turnOn();
       _auto_off = millis() + AUTO_OFF_MILLIS;
       _need_refresh = true;
+      _next_refresh = 0;
     }
     sosButtonText(result, _alert, sizeof(_alert));
   #ifdef PIN_BUZZER

@@ -142,7 +142,9 @@ fix comes.
   menu pages (T1000-E, WisMesh Tag and others) 0.5 s.
 - With a buzzer it beeps from 0.8 s on, faster and faster, and gives one 2 s tone when the alarm is
   sent. No long tone: not sent. Quiet hours do not silence this; a buzzer switched off stays silent.
-- A screen then shows `SOS sent`, `SOS: wait 42 s` (one was sent less than a minute ago) or
+- The screen turns on and counts down, `SOS in 4` to `SOS in 1`; let go before the end it shows `SOS stopped`. An
+  e-paper screen does not count, its refreshes would make the hold longer; it shows only how it ended.
+- At the end the screen shows `SOS sent`, `SOS: wait 42 s` (one was sent less than a minute ago) or
   `SOS not sent`.
 - Released before the 5 s, nothing is sent, and from 0.8 s on the press does nothing else either. A
   long press with no click before it, and a double click, do what they always did.

@@ -10,6 +10,8 @@ struct Bench {
   int armed = 0, beeps = 0, sent = 0;
   uint32_t armed_at = 0, sent_at = 0;
   std::vector<uint32_t> beep_at;
+  std::vector<int> counts;        // what the screen was given
+  std::vector<uint32_t> count_at;
 
   explicit Bench(uint32_t start = 100000, uint32_t gap = SOS_BUTTON_GAP_MILLIS) : button(gap), now(start) { hold(false, 50); }
 
@@ -20,6 +22,7 @@ struct Bench {
       case SOS_BUTTON_SEND: sent++; sent_at = now; break;
       default: break;
     }
+    if (int count = button.takeCount()) { counts.push_back(count); count_at.push_back(now); }
   }
   void hold(bool pressed, uint32_t millis) {
     for (uint32_t t = 0; t < millis; t += 5) { look(pressed); now += 5; }
@@ -39,6 +42,90 @@ TEST(SosButton, AClickThenFiveSecondsSendsOnce) {
   EXPECT_EQ(1, b.armed);
   EXPECT_EQ(pressed_at + 5000, b.sent_at);
   EXPECT_LT(b.beep_at.back(), b.sent_at) << "no beep after it was sent";
+}
+
+TEST(SosButton, TheScreenCountsDownToTheAlarm) {
+  Bench b;
+  b.press(100);
+  b.pause(150);
+  uint32_t pressed_at = b.now;
+  b.press(8000);
+  b.pause(1000);
+  EXPECT_EQ((std::vector<int>{4, 3, 2, 1}), b.counts) << "and not stopped: it was sent";
+  EXPECT_EQ(b.armed_at, b.count_at[0]);
+  for (int i = 1; i < 4; i++) EXPECT_EQ(pressed_at + 1000 * (i + 1), b.count_at[i]);
+}
+
+TEST(SosButton, LetGoTheScreenSaysStoppedOnce) {
+  Bench b;
+  b.press(100);
+  b.pause(150);
+  b.press(2500);
+  EXPECT_TRUE(b.button.counting());
+  b.pause(1000);
+  EXPECT_FALSE(b.button.counting());
+  EXPECT_EQ((std::vector<int>{4, 3, -1}), b.counts);
+  b.press(100);      // and the next one counts from the start
+  b.pause(150);
+  b.press(8000);
+  EXPECT_EQ((std::vector<int>{4, 3, -1, 4, 3, 2, 1}), b.counts);
+}
+
+TEST(SosButton, LetGoAtTheFirstNumberItIsShownAgainTheNextTime) {
+  Bench b;
+  for (int i = 0; i < 2; i++) {
+    b.press(100);
+    b.pause(150);
+    b.press(700);
+    EXPECT_FALSE(b.button.counting()) << "still the screen's own press";
+    b.press(300);
+    EXPECT_TRUE(b.button.counting());
+    b.pause(1000);
+  }
+  EXPECT_EQ((std::vector<int>{4, -1, 4, -1}), b.counts);
+}
+
+TEST(SosButton, SwitchedOffWhileItCountsIsStopped) {
+  Bench b;
+  b.press(100);
+  b.pause(150);
+  b.press(1500);
+  b.enabled = false;
+  b.press(1000);
+  EXPECT_EQ((std::vector<int>{4, -1}), b.counts);
+}
+
+TEST(SosButton, NothingIsShownForThePressesThatAreTheScreens) {
+  Bench b;
+  b.press(8000);     // a long press
+  b.pause(1000);
+  b.press(100);      // two clicks
+  b.pause(150);
+  b.press(700);
+  b.pause(1000);
+  EXPECT_TRUE(b.counts.empty());
+}
+
+TEST(SosButton, ASlowScreenMakesTheCountWaitToo) {
+  Bench b;
+  b.press(100);
+  b.pause(150);
+  b.press(1500);
+  b.now += 2000;     // not looked at: not counted as held
+  b.press(400);
+  EXPECT_EQ((std::vector<int>{4}), b.counts);
+  b.press(200);
+  EXPECT_EQ((std::vector<int>{4, 3}), b.counts);
+}
+
+TEST(SosButton, TheCountsText) {
+  char out[24];
+  sosButtonCountText(4, out, sizeof(out));
+  EXPECT_STREQ("SOS in 4", out);
+  sosButtonCountText(1, out, sizeof(out));
+  EXPECT_STREQ("SOS in 1", out);
+  sosButtonCountText(-1, out, sizeof(out));
+  EXPECT_STREQ("SOS stopped", out);
 }
 
 TEST(SosButton, AHoldAloneIsTheScreensLongPress) {

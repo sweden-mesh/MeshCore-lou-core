@@ -13,6 +13,10 @@
 // companion-orig). A press shorter than that, and a long press with no click before it, are the
 // screen's as always.
 //
+// While the press is the alarm's the screen counts down, "SOS in 4" to "SOS in 1", and says "SOS
+// stopped" when the button is let go before the end (L22-C10d). An e-paper screen does not count:
+// each of its refreshes is time the button is not looked at, so the hold would grow longer.
+//
 // Pure; pinned by test/test_sos_button.
 
 #define SOS_BUTTON_DEBOUNCE_MILLIS  30UL     // a bouncing contact must not pass for the click
@@ -44,6 +48,12 @@ class SosButton {
   uint32_t _seen = 0;    // the last update
   uint32_t _blind = 0;   // of the hold, the time the button was not looked at
   uint32_t _beep = 0;    // when the next beep is due
+  int _shown = 0;        // the seconds last given to the screen
+  int _count = 0;        // what the screen has not taken yet, see takeCount()
+
+  void stopped() {
+    if (_state == HOLD && _armed) _count = -1;
+  }
 
   void changed() {
     uint32_t lasted = _edge - _since;
@@ -52,9 +62,16 @@ class SosButton {
       _armed = false;
       _blind = 0;
     } else {
+      stopped();
       _state = (_state == CLICK || _state == HOLD) && lasted <= SOS_BUTTON_CLICK_MILLIS ? GAP : IDLE;
     }
     _since = _edge;
+  }
+
+  void countDown(uint32_t held) {
+    int left = (int)((SOS_BUTTON_HOLD_MILLIS - held + 999) / 1000);
+    if (left > 4) left = 4;   // the first is shown at 0.8 s
+    if (left != _shown) _count = _shown = left;
   }
 
 public:
@@ -65,6 +82,7 @@ public:
     uint32_t unseen = now - _seen;
     _seen = now;
     if (!enabled) {
+      stopped();
       _state = IDLE;
       _raw = _down = false;
       return SOS_BUTTON_NOTHING;
@@ -87,12 +105,26 @@ public:
     if (!_armed) {
       if (now - _since < SOS_BUTTON_ARM_MILLIS) return SOS_BUTTON_NOTHING;
       _armed = true;
+      _shown = 0;
       _beep = now + sosButtonBeepGap(held);
+      countDown(held);
       return SOS_BUTTON_ARM;
     }
+    countDown(held);
     if ((int32_t)(now - _beep) < 0) return SOS_BUTTON_NOTHING;
     _beep = now + sosButtonBeepGap(held);
     return SOS_BUTTON_BEEP;
+  }
+
+  // True from the moment the press is the alarm's until it is sent or let go.
+  bool counting() const { return _state == HOLD && _armed; }
+
+  // After update(), what is new for the screen, once: the seconds left, -1 when the button was let
+  // go before the end, 0 for nothing.
+  int takeCount() {
+    int count = _count;
+    _count = 0;
+    return count;
   }
 };
 
@@ -100,6 +132,12 @@ public:
 static inline void sosButtonText(int result, char* out, size_t max_len) {
   if (result > 0) snprintf(out, max_len, "SOS: wait %d s", result);
   else snprintf(out, max_len, "%s", result == 0 ? "SOS sent" : "SOS not sent");
+}
+
+// The line while the button is held: takeCount()'s seconds, or that nothing was sent.
+static inline void sosButtonCountText(int count, char* out, size_t max_len) {
+  if (count > 0) snprintf(out, max_len, "SOS in %d", count);
+  else snprintf(out, max_len, "SOS stopped");
 }
 
 // "on" or "off" as the setting's value: 1 or 0, and -1 for anything else.

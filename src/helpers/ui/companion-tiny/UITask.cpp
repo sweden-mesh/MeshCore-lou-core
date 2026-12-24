@@ -943,6 +943,15 @@ void UITask::soundSosHeard() {
 // quiet hours do not silence it, the owner's own buzzer switch does.
 bool UITask::sosButton(SosButton& button, bool pressed) {
   SosButtonStep step = button.update(millis(), pressed, _node_prefs->lou_sos_button != 0);
+  int count = button.takeCount();
+  if (count != 0 && _display != NULL && (count < 0 || !_display->isEink())) {
+    char text[24];
+    sosButtonCountText(count, text, sizeof(text));
+    showAlert(text, 2000);   // the next number comes before this one is gone
+    if (!_display->isOn()) _display->turnOn();
+    _auto_off = millis() + AUTO_OFF_MILLIS;
+    _next_refresh = 0;
+  }
   if (step == SOS_BUTTON_NOTHING) return false;
   if (step == SOS_BUTTON_SEND) {
     int result = lou_sos_press ? lou_sos_press() : -1;
