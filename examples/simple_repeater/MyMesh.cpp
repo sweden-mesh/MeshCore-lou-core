@@ -1538,5 +1538,6 @@ bool MyMesh::hasPendingWork() const {
 #if defined(RX_POWERSAVING) && defined(WRAPPER_CLASS)
   if (radio_driver.isRxPowerSavingCalibrationActive()) return true;  // loop() samples the noise floor
 #endif
+  if (fork.gettingGpsTime()) return true;   // asleep, an ESP32 loses what the GPS says
   return _mgr->getOutboundTotal() > 0;
 }
