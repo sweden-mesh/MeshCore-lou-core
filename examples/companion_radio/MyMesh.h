@@ -163,6 +163,7 @@ public:
   const AutoScopeTable& getAutoScopeHeard() const { return autoscope_heard; }
 
 private:
+  MonotonicMillis uptime;   // counts on where millis() starts over
   uint8_t _power_rx_applied = 0xFF;   // 0xFF: the radio has to be asked (again)
   bool _power_rx_ever = false;        // RX sleep was switched on at least once since start
   uint32_t _power_lna_checked = 0;    // millis() of the last look at the amplifier
