@@ -1438,6 +1438,8 @@ void MyMesh::handleCommand(uint32_t sender_timestamp, char *command, char *reply
 }
 
 void MyMesh::loop() {
+  uptime.update();   // first: a packet that ended a power-saving sleep is answered with the time now
+
 #ifdef WITH_BRIDGE
   bridge.loop();
 #endif
@@ -1526,8 +1528,6 @@ void MyMesh::loop() {
     dirty_contacts_expiry = 0;
   }
 
-  // update uptime
-  uptime.update();
 }
 
 // To check if there is pending work
