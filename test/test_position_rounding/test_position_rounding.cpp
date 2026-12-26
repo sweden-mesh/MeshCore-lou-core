@@ -126,26 +126,72 @@ TEST(PositionCos, WithinAFewTenthsOfAPerCentOfCosAtEveryWholeDegree) {
 }
 
 // The place the owner saved (helpers/OwnPlace.h, L25-6). All places are invented.
-TEST(OwnPlace, OneTheOwnerSetsIsTheirs) {
-  EXPECT_TRUE(ownPlaceAfterSet(false, 57123456, 14654321, false, 0, 0));
-  EXPECT_TRUE(ownPlaceAfterSet(false, 57123456, 14654321, true, 58.5, 15.5)) << "another than the GPS's";
-  EXPECT_TRUE(ownPlaceAfterSet(true, -33500000, -70600000, false, 57.1, 14.6));
-  EXPECT_TRUE(ownPlaceAfterSet(false, 0, 14000000, false, 0, 0)) << "the equator is a place";
+// What the companion does with CMD_SET_ADVERT_LATLON, step by step.
+struct Saved {
+  uint8_t own = 0;
+  double lat = 57.5, lon = 14.5;
+  long told_lat = 0, told_lon = 0;
+  void set(long la, long lo, bool gps_on, double now_lat, double now_lon) {
+    if (!placeIsEcho(la, lo, gps_on, now_lat, now_lon, told_lat, told_lon)) ownPlaceSet(la, lo, &own, &lat, &lon);
+    placeToSave(own, now_lat, now_lon, &lat, &lon);   // savePrefs()
+  }
+};
+
+TEST(OwnPlace, OneTheOwnerSetsIsTheirsAndIsSaved) {
+  for (bool gps_on : {false, true}) {
+    Saved s;
+    s.set(-33500000, -70600000, gps_on, 58.5, 15.5);
+    EXPECT_EQ(1, s.own);
+    EXPECT_DOUBLE_EQ(-33.5, s.lat);
+    EXPECT_DOUBLE_EQ(-70.6, s.lon);
+  }
+  Saved s;
+  s.set(0, 14000000, false, 0, 0);
+  EXPECT_EQ(1, s.own) << "the equator is a place";
+  s.set(57000000, 0, false, 0, 0);
+  EXPECT_EQ(1, s.own) << "so is Greenwich";
 }
 
-TEST(OwnPlace, NoughtTakesItAway) {
-  EXPECT_FALSE(ownPlaceAfterSet(true, 0, 0, false, 57.1, 14.6));
-  EXPECT_FALSE(ownPlaceAfterSet(true, 0, 0, true, 0, 0));
+TEST(OwnPlace, NoughtTakesItAwayAlsoWhenTheRadioToldNought) {
+  for (bool gps_on : {false, true}) {
+    Saved s;
+    s.own = 1;
+    s.set(0, 0, gps_on, 0, 0);
+    EXPECT_EQ(0, s.own);
+  }
 }
 
-TEST(OwnPlace, TheGpssOwnPlaceSentBackByAnAppChangesNothing) {
-  EXPECT_FALSE(ownPlaceAfterSet(false, 57123456, 14654321, true, 57.1234567, 14.6543209));
-  EXPECT_TRUE(ownPlaceAfterSet(true, 57123456, 14654321, true, 57.123456, 14.654321));
-  EXPECT_TRUE(ownPlaceAfterSet(false, 57123456, 14654321, false, 57.123456, 14.654321)) << "GPS off: the owner agrees to it";
-  EXPECT_TRUE(ownPlaceAfterSet(false, 57123459, 14654321, true, 57.123456, 14.654321)) << "moved a little";
-  EXPECT_TRUE(ownPlaceAfterSet(false, 57123456, 14654324, true, 57.123456, 14.654321));
-  EXPECT_TRUE(ownPlaceAfterSet(false, 57123453, 14654321, true, 57.123456, 14.654321));
-  EXPECT_TRUE(ownPlaceAfterSet(false, 57123456, 14654318, true, 57.123456, 14.654321));
+TEST(OwnPlace, TheGpssPlaceSentBackNeverReplacesTheOwners) {
+  Saved s;
+  s.own = 1;   // home, 57.5 14.5; the GPS is on, on a trip
+  s.told_lat = 59300000; s.told_lon = 18100000;
+  s.set(59300000, 18100000, true, 59.3, 18.1);
+  EXPECT_EQ(1, s.own);
+  EXPECT_EQ(57.5, s.lat);
+  EXPECT_EQ(14.5, s.lon);
+  s.set(59300000, 18100000, true, 59.301, 18.102);   // the radio has moved since the page was opened
+  EXPECT_EQ(57.5, s.lat);
+}
+
+TEST(OwnPlace, TheGpssPlaceSentBackIsNotTheOwnersChoice) {
+  Saved s;
+  s.told_lat = 59300000; s.told_lon = 18100000;
+  s.set(59300000, 18100000, true, 59.301, 18.102);
+  EXPECT_EQ(0, s.own);
+  EXPECT_EQ(59.301, s.lat) << "none of their own: the last one known, as in MeshCore";
+  s.set(59301000, 18102000, true, 59.301, 18.102);
+  EXPECT_EQ(0, s.own) << "read by another way than the app's start";
+  s.set(59300000, 18100000, false, 59.3, 18.1);
+  EXPECT_EQ(1, s.own) << "GPS off: the owner agrees to it";
+}
+
+TEST(OwnPlace, AnotherPlaceIsNoEcho) {
+  const long la = 57123456, lo = 14654321;
+  EXPECT_TRUE(placeIsEcho(la, lo, true, 57.1234567, 14.6543209, 0, 0)) << "cut to millionths";
+  for (long d : {-3L, 3L}) {
+    EXPECT_FALSE(placeIsEcho(la + d, lo, true, 57.123456, 14.654321, la, lo));
+    EXPECT_FALSE(placeIsEcho(la, lo + d, true, 57.123456, 14.654321, la, lo));
+  }
 }
 
 TEST(OwnPlace, ItStaysWhenSettingsAreSavedOnATrip) {

@@ -180,6 +180,7 @@ private:
   SosLimiter _sos_limit, _sos_clear_limit;   // one alarm, one all-clear a minute
   bool sendOnSosChannel(const char* text);
   SosFixWait _sos_fix;                // an alarm without a position, waiting for a fix (L22-C10c)
+  int32_t _told_lat = 0, _told_lon = 0;   // lou: the place the app was last told, helpers/OwnPlace.h
   void sosFixLoop();
   void sosFixEnd();
   int sosBattery();

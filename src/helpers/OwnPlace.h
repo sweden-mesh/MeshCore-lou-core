@@ -1,4 +1,5 @@
 #pragma once
+#include <stdint.h>
 
 // The place the owner saved, kept through a trip with the GPS on (lou-25, L25-6). Pure; pinned by
 // test/test_position_rounding.
@@ -8,14 +9,21 @@
 // after a restart, from wherever it was that day. So a place the owner has set stays until the
 // owner sets another. One that was never set is still the last one known, as in MeshCore.
 
-// Is the saved place the owner's own, now that an app has set one? 0, 0 is how an app takes the
-// place away. An app that saves its whole page sends back what the radio told it: with the GPS on
-// that is the GPS's place, and nobody chose it. Compared in millionths of a degree, as sent.
-static inline bool ownPlaceAfterSet(bool own, long lat_e6, long lon_e6, bool gps_on, double now_lat, double now_lon) {
-  if (lat_e6 == 0 && lon_e6 == 0) return false;
+// Is a place an app sets only the one the radio told it? An app that saves its whole page sends that
+// back. With the GPS on it is the GPS's place, now or when the page was opened, and nobody chose it: it
+// changes nothing. With the GPS off the owner agrees to it. In millionths of a degree, as sent.
+static inline bool placeIsEcho(long lat_e6, long lon_e6, bool gps_on, double now_lat, double now_lon, long told_lat_e6, long told_lon_e6) {
+  if (!gps_on || (lat_e6 == 0 && lon_e6 == 0)) return false;
+  if (lat_e6 == told_lat_e6 && lon_e6 == told_lon_e6) return true;
   double off_lat = lat_e6 - now_lat * 1E6, off_lon = lon_e6 - now_lon * 1E6;
-  bool echoed = off_lat > -2 && off_lat < 2 && off_lon > -2 && off_lon < 2;
-  return (gps_on && echoed) ? own : true;
+  return off_lat > -2 && off_lat < 2 && off_lon > -2 && off_lon < 2;
+}
+
+// The owner has set a place: it is saved as theirs. 0, 0 is how an app takes the place away.
+static inline void ownPlaceSet(long lat_e6, long lon_e6, uint8_t* own, double* saved_lat, double* saved_lon) {
+  *own = (lat_e6 != 0 || lon_e6 != 0) ? 1 : 0;
+  *saved_lat = lat_e6 / 1E6;
+  *saved_lon = lon_e6 / 1E6;
 }
 
 // The place to save with the settings: the radio's present one, unless the owner has set their own.

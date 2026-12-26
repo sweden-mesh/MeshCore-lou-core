@@ -1250,6 +1250,8 @@ void MyMesh::handleCmdFrame(size_t len) {
     int32_t lat, lon;
     lat = (sensors.node_lat * 1000000.0);
     lon = (sensors.node_lon * 1000000.0);
+    _told_lat = lat;
+    _told_lon = lon;
     memcpy(&out_frame[i], &lat, 4);
     i += 4;
     memcpy(&out_frame[i], &lon, 4);
@@ -1437,12 +1439,11 @@ void MyMesh::handleCmdFrame(size_t len) {
     }
     if (lat <= 90 * 1E6 && lat >= -90 * 1E6 && lon <= 180 * 1E6 && lon >= -180 * 1E6) {
       LocationProvider* gps = sensors.getLocationProvider();
-      _prefs.lou_own_place = ownPlaceAfterSet(_prefs.lou_own_place, lat, lon, gps != NULL && gps->isGpsOn(), sensors.node_lat, sensors.node_lon);   // lou: helpers/OwnPlace.h
-      sensors.node_lat = ((double)lat) / 1000000.0;
-      sensors.node_lon = ((double)lon) / 1000000.0;
-      if (_prefs.lou_own_place) {
-        _prefs.node_lat = sensors.node_lat;
-        _prefs.node_lon = sensors.node_lon;
+      const bool echo = placeIsEcho(lat, lon, gps != NULL && gps->isGpsOn(), sensors.node_lat, sensors.node_lon, _told_lat, _told_lon);   // lou: helpers/OwnPlace.h
+      if (!echo) {
+        sensors.node_lat = ((double)lat) / 1000000.0;
+        sensors.node_lon = ((double)lon) / 1000000.0;
+        ownPlaceSet(lat, lon, &_prefs.lou_own_place, &_prefs.node_lat, &_prefs.node_lon);
       }
       savePrefs();
       writeOKFrame();
@@ -3211,6 +3212,7 @@ void MyMesh::loop() {
 void MyMesh::sosFixLoop() {
   uint32_t now = (uint32_t)uptime.getMillis();
   LocationProvider* gps = sensors.getLocationProvider();
+  if (gps != NULL && _sos_fix.needsGps(now, gps->isGpsOn())) sensors.setSettingValue("gps", "1");
   if (gps != NULL && _sos_fix.wakesGps(gps->getGpsPeriod(), gps->isActive())) gps->setGpsPeriod(SOS_FIX_GPS_PERIOD_SECS);
   double lat = 0, lon = 0;
   bool fix = sosFix(_sos_fix.waited(now), &lat, &lon);   // one found since the alarm, not one from before it

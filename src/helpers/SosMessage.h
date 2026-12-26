@@ -104,21 +104,27 @@ public:
 #define SOS_FIX_WAIT_MILLIS   600000UL
 #define SOS_FIX_RETRY_MILLIS  1000UL     // a second alarm that could not be sent is tried again this often
 
+// How long after the wait's end a fix in hand is still sent, when the sending has failed until then.
+#define SOS_FIX_LATE_MILLIS   60000UL
+
+// A GPS switched off during the wait, by an app's page or a button, is switched on again, at most this often.
+#define SOS_FIX_SWITCH_MILLIS 10000UL
+
 // A GPS that sleeps between its looks is woken by a new period: it looks at once, and again this
-// soon after a look that found nothing. Not 0: a GPS asleep when it is set to 0 stays asleep.
+// soon after a look that found nothing. One whose period is 0 never sleeps.
 #define SOS_FIX_GPS_PERIOD_SECS  1
 
 enum SosFixStep { SOS_FIX_NOTHING = 0, SOS_FIX_SEND, SOS_FIX_GIVE_UP };
 
 class SosFixWait {
-  uint32_t _start = 0, _tried = 0;
+  uint32_t _start = 0, _tried = 0, _switched = 0;
   bool _on = false, _gps_was_off = false, _woken = false, _failed = false;
 public:
   // True when the GPS is to be switched on now. An earlier alarm's wait may have it on already.
   bool start(uint32_t now, bool gps_was_off) {
     _gps_was_off = gps_was_off || (_on && _gps_was_off);   // on by an earlier alarm: still to go off
     if (!_on) _woken = false;
-    _start = now;
+    _start = _switched = now;
     _on = true;
     _failed = false;
     return gps_was_off;
@@ -128,6 +134,13 @@ public:
   bool gpsWasOff() const { return _gps_was_off; }
   uint32_t waited(uint32_t now) const { return now - _start; }
 
+  // True when the GPS has gone off during the wait and is to be switched on. It goes off again at the end.
+  bool needsGps(uint32_t now, bool gps_on) {
+    if (!_on || gps_on || now - _switched < SOS_FIX_SWITCH_MILLIS) return false;
+    _switched = now;
+    _gps_was_off = true;
+    return true;
+  }
   // True when the GPS sleeps between its looks and is to be given SOS_FIX_GPS_PERIOD_SECS.
   bool wakesGps(uint32_t period_secs, bool gps_active) {
     if (!_on || gps_active || period_secs <= SOS_FIX_GPS_PERIOD_SECS) return false;
@@ -141,7 +154,7 @@ public:
   // one that could not be sent (`notSent`) is tried again.
   SosFixStep check(uint32_t now, bool has_fix) {
     if (!_on) return SOS_FIX_NOTHING;
-    if (now - _start >= SOS_FIX_WAIT_MILLIS) return SOS_FIX_GIVE_UP;   // across the wrap too
+    if (now - _start >= SOS_FIX_WAIT_MILLIS + (has_fix ? SOS_FIX_LATE_MILLIS : 0)) return SOS_FIX_GIVE_UP;   // across the wrap too
     if (!has_fix || (_failed && now - _tried < SOS_FIX_RETRY_MILLIS)) return SOS_FIX_NOTHING;
     return SOS_FIX_SEND;
   }

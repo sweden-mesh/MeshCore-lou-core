@@ -188,11 +188,21 @@ TEST_F(SleepingGps, WithoutTheWakingTheTenMinutesPass) {
   EXPECT_EQ(-1, secondsToFix(0, 600, false)) << "the fault: the alarm waits for a GPS that sleeps on";
 }
 
-TEST_F(SleepingGps, APeriodOfNoughtWouldNotWakeIt) {
+TEST_F(SleepingGps, APeriodOfNoughtWakesItForGood) {
   sleep();
   gps.setGpsPeriod(0);
+  EXPECT_EQ(HIGH, g_pin[POWER]);
+  wait.start(millis(), false);
+  EXPECT_GT(secondsToFix(0, 600), 0) << "an alarm finds it on";
   for (int i = 0; i < 600; i++) tick(true);
-  EXPECT_EQ(LOW, g_pin[POWER]) << "why SOS_FIX_GPS_PERIOD_SECS is not 0";
+  EXPECT_EQ(HIGH, g_pin[POWER]) << "always on";
+}
+
+TEST_F(SleepingGps, APeriodOfNoughtLeavesOneThatIsOffOff) {
+  gps.setGpsOn(false);
+  gps.setGpsPeriod(0);
+  for (int i = 0; i < 60; i++) tick(true);
+  EXPECT_EQ(LOW, g_pin[POWER]);
 }
 
 // Under a roof for seven minutes: the look gives up after five, and must begin again at once.

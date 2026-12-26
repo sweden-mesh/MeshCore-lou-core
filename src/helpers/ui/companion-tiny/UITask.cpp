@@ -599,8 +599,8 @@ void UITask::onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path
 
 void UITask::userLedHandler() {
 #ifdef PIN_STATUS_LED
-  int cur_time = millis();
-  if (cur_time > next_led_change) {
+  uint32_t cur_time = millis();
+  if (timeCame(cur_time, next_led_change, SCREEN_AHEAD_MILLIS)) {
     if (led_state == 0) {
       led_state = 1;
       if (_msgcount > 0) {

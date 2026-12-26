@@ -184,16 +184,17 @@ TEST(SosFixWait, SendsOnceWhenAFixComesInTime) {
   EXPECT_EQ(SOS_FIX_NOTHING, w.check(1000 + SOS_FIX_WAIT_MILLIS - 1, true)) << "one more, not two";
 }
 
-TEST(SosFixWait, GivesUpAfterTenMinutesEvenWithAFixThen) {
+TEST(SosFixWait, GivesUpAfterTenMinutesWithoutAFix) {
   SosFixWait w;
   w.start(1000, false);
   EXPECT_FALSE(w.gpsWasOff());
-  EXPECT_EQ(SOS_FIX_GIVE_UP, w.check(1000 + SOS_FIX_WAIT_MILLIS, true));
+  EXPECT_EQ(SOS_FIX_NOTHING, w.check(999 + SOS_FIX_WAIT_MILLIS, false));
+  EXPECT_EQ(SOS_FIX_GIVE_UP, w.check(1000 + SOS_FIX_WAIT_MILLIS, false));
   w.stop();
   EXPECT_EQ(SOS_FIX_NOTHING, w.check(1000 + SOS_FIX_WAIT_MILLIS + 1, true));
 }
 
-TEST(SosFixWait, AnAlarmThatCouldNotBeSentIsTriedAgainUntilTheTenMinutesAreOver) {
+TEST(SosFixWait, AnAlarmThatCouldNotBeSentIsTriedAgainUntilTheWaitIsOver) {
   SosFixWait w;
   w.start(1000, true);
   EXPECT_EQ(SOS_FIX_SEND, w.check(5000, true));
@@ -202,7 +203,7 @@ TEST(SosFixWait, AnAlarmThatCouldNotBeSentIsTriedAgainUntilTheTenMinutesAreOver)
   EXPECT_EQ(SOS_FIX_NOTHING, w.check(5000 + SOS_FIX_RETRY_MILLIS - 1, true)) << "not in every loop";
   EXPECT_EQ(SOS_FIX_SEND, w.check(5000 + SOS_FIX_RETRY_MILLIS, true));
   w.notSent(5000 + SOS_FIX_RETRY_MILLIS);
-  EXPECT_EQ(SOS_FIX_GIVE_UP, w.check(1000 + SOS_FIX_WAIT_MILLIS, true));
+  EXPECT_EQ(SOS_FIX_GIVE_UP, w.check(1000 + SOS_FIX_WAIT_MILLIS + SOS_FIX_LATE_MILLIS, true));
   w.start(700000, true);
   w.notSent(700000);
   w.start(700001, true);
@@ -261,6 +262,33 @@ TEST(SosFixWait, WakesAGpsThatSleepsBetweenItsLooks) {
 // A GPS that is asleep when its period is set to 0 stays asleep, so the alarm would wait in vain.
 TEST(SosFixWait, ThePeriodThatWakesTheGpsIsNeverNought) {
   EXPECT_GT(SOS_FIX_GPS_PERIOD_SECS, 0);
+}
+
+TEST(SosFixWait, AGpsSwitchedOffDuringTheWaitGoesOnAgainAndOffAtTheEnd) {
+  SosFixWait w;
+  EXPECT_FALSE(w.needsGps(1000, false)) << "no alarm";
+  w.start(1000, false);
+  EXPECT_FALSE(w.needsGps(1000 + SOS_FIX_SWITCH_MILLIS, true)) << "it is on";
+  EXPECT_FALSE(w.needsGps(1000 + SOS_FIX_SWITCH_MILLIS - 1, false)) << "it may just be starting";
+  EXPECT_FALSE(w.gpsWasOff());
+  EXPECT_TRUE(w.needsGps(1000 + SOS_FIX_SWITCH_MILLIS, false));
+  EXPECT_TRUE(w.gpsWasOff());
+  EXPECT_FALSE(w.needsGps(1001 + SOS_FIX_SWITCH_MILLIS, false)) << "one that will not start is not switched each time round";
+  EXPECT_TRUE(w.needsGps(1000 + 2 * SOS_FIX_SWITCH_MILLIS, false));
+  w.stop();
+  EXPECT_FALSE(w.needsGps(1000 + 9 * SOS_FIX_SWITCH_MILLIS, false));
+}
+
+TEST(SosFixWait, AFixInHandAtTheEndIsStillSentForAMinute) {
+  SosFixWait w;
+  w.start(0xFFFFFF00u, false);
+  const uint32_t end = 0xFFFFFF00u + SOS_FIX_WAIT_MILLIS;
+  w.notSent(end - 500);
+  EXPECT_EQ(SOS_FIX_NOTHING, w.check(end, true)) << "waits for the next try, does not give up";
+  EXPECT_EQ(SOS_FIX_SEND, w.check(end + 500, true));
+  EXPECT_EQ(SOS_FIX_SEND, w.check(end + SOS_FIX_LATE_MILLIS - 1, true));
+  EXPECT_EQ(SOS_FIX_GIVE_UP, w.check(end + SOS_FIX_LATE_MILLIS, true));
+  EXPECT_EQ(SOS_FIX_GIVE_UP, w.check(end, false)) << "without one it ends on time";
 }
 
 TEST(SosFixWait, StoppedByAnAllClear) {
