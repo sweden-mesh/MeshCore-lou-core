@@ -2,6 +2,7 @@
   #include <helpers/LouCompanion.h>
 #endif
 #include "UITask.h"
+#include <helpers/TimeCame.h>
 #include <helpers/ForkText.h>
 #include <helpers/TxtDataHelpers.h>
 #include "target.h"
@@ -238,7 +239,7 @@ class HomeScreen : public UIScreen {
   int next_sensors_refresh = 0;
 
   void refresh_sensors() {
-    if (millis() > next_sensors_refresh) {
+    if (timeCame(millis(), next_sensors_refresh, SCREEN_AHEAD_MILLIS)) {
       sensors_lpp.reset();
       sensors_nb = 0;
       sensors_lpp.addVoltage(TELEM_CHANNEL_SELF, (float)board.getBattMilliVolts() / 1000.0f);
@@ -672,7 +673,7 @@ public:
         display.setCursor(display.width() - snr_width - 1, y);
         display.print(snr_s);
       }
-      if (millis() < discovery_req_time + 5000) {
+      if (!timeCame(millis(), discovery_req_time + 5000, 5000)) {
         return 1000; // more frequent updates just after req
       } else if (count < DISCOVERED_NODES_TABLE_SIZE -1) { // show only 5 sec after last disc
         y = 10 + 11 * DISCOVERED_NODES_TABLE_SIZE;
@@ -755,7 +756,7 @@ public:
 #endif
 #if UI_DISCOVER_SCREEN
     if (c == KEY_ENTER && _page == HomePage::DISCOVERY) {
-      if (millis() > discovery_req_time + 5000) { // rate limiter
+      if (timeCame(millis(), discovery_req_time + 5000, 5000)) { // rate limiter
         sendDiscoverRequest();
       }
       return true;
@@ -1192,7 +1193,7 @@ void UITask::loop() {
 #endif
 #if defined(DISP_BACKLIGHT) || defined(EXP_PIN_BACKLIGHT)
 #if defined(BACKLIGHT_BTN)
-  if (millis() > next_backlight_btn_check) {
+  if (timeCame(millis(), next_backlight_btn_check, SCREEN_AHEAD_MILLIS)) {
     if (backlight_btn.isPressed()) {
       if (!_display->isOn()) {
         _display->turnOn(_node_prefs->ui_max_partial);
@@ -1223,7 +1224,7 @@ void UITask::loop() {
       backlight_state = backlight_btn.isPressed();
     #endif
   } else {
-    backlight_state = (millis() < _backlight_off);
+    backlight_state = (!timeCame(millis(), _backlight_off, _node_prefs->ui_backlight_delay * 1000));
   }
 
 #if defined(DISP_BACKLIGHT)
@@ -1252,10 +1253,10 @@ void UITask::loop() {
   if (curr) curr->poll();
 
   if (_display != NULL && _display->isOn()) {
-    if (millis() >= _next_refresh && curr) {
+    if (timeCame(millis(), _next_refresh, SCREEN_AHEAD_MILLIS) && curr) {
       _display->startFrame();
       int delay_millis = curr->render(*_display);
-      if (millis() < _alert_expiry) {  // render alert popup
+      if (!timeCame(millis(), _alert_expiry, SCREEN_AHEAD_MILLIS)) {  // render alert popup
         _display->setTextSize(1);
         int y = _display->height() / 3;
         int p = _display->height() / 32;
@@ -1280,7 +1281,7 @@ void UITask::loop() {
         _auto_off = millis() + _node_prefs->ui_auto_off_delay * 1000;
       }
 #endif
-      if (millis() > _auto_off) {
+      if (timeCame(millis(), _auto_off, _node_prefs->ui_auto_off_delay * 1000)) {
         if (_node_prefs->ui_auto_off_blank &&
               !(_node_prefs->ui_auto_off_keep_msgs 
                           && curr == msg_preview)) { 
@@ -1298,7 +1299,7 @@ void UITask::loop() {
 #endif
 
 #ifdef AUTO_SHUTDOWN_MILLIVOLTS
-  if (millis() > next_batt_chck) {
+  if (timeCame(millis(), next_batt_chck, 8000)) {
     uint16_t milliVolts = getBattMilliVolts();
     if (milliVolts > 0 && milliVolts < AUTO_SHUTDOWN_MILLIVOLTS) {
       if(!board.isExternalPowered()) {
@@ -1363,7 +1364,7 @@ int UITask::handleLocked(int ev, char key) {
   if (ev == BUTTON_EVENT_LONG_PRESS && millis() - ui_started_at < 8000) return ev;  // keep CLI/rescue
 
   if (_display != NULL && _display->isOn()) {   // if screen is off, leave it off
-    if (key == KEY_ENTER && ev == BUTTON_EVENT_CLICK && millis() < _unlock_until) {
+    if (key == KEY_ENTER && ev == BUTTON_EVENT_CLICK && !timeCame(millis(), _unlock_until, 3000)) {
       lockButtons(false);
     } else {
       checkDisplayOn(0);
