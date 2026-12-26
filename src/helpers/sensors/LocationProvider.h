@@ -57,6 +57,8 @@ public:
     virtual bool isValid() = 0;                       // current fix is valid
     virtual bool hasValidFix() { return getLastFix().valid || isValid(); }  // a valid fix was obtained at some point
     virtual LastFix getLastFix() const { return _lastFix; }  // snapshot of the last valid fix
+    // lou: the newest fix, also a 2D one that getLastFix() leaves out in favour of a 3D fix minutes older
+    virtual LastFix getNewestFix() const { return getLastFix(); }
     virtual FixStats getFixStats() const { return _fixStats; }
     virtual long getTimestamp() = 0;
     virtual void sendSentence(const char * sentence);

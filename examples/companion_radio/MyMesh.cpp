@@ -3189,7 +3189,7 @@ void MyMesh::sosFixLoop() {
 bool MyMesh::sosFix(uint32_t max_age, double* lat, double* lon) {
   LocationProvider* gps = sensors.getLocationProvider();
   if (gps == NULL) return false;
-  const LocationProvider::LastFix f = gps->getLastFix();
+  const LocationProvider::LastFix f = gps->getNewestFix();
   return sosFixPosition(f.valid, f.latitude, f.longitude, (uint32_t)(millis() - f.acquiredAt), max_age, lat, lon);
 }
 

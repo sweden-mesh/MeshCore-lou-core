@@ -66,6 +66,8 @@ class MicroNMEALocationProvider : public LocationProvider {
     uint8_t _gsa_fix_mode = 0;      // fix mode from the last GSA: 1 = none, 2 = 2D, 3 = 3D
     unsigned long _gsa_ms = 0;
 
+    LastFix _newestFix;             // lou: also the 2D fixes _lastFix leaves out
+
     static bool isGsa(const char* id) {   // GPGSA, GNGSA, BDGSA, ...
         const size_t n = strlen(id);
         return n >= 3 && strcmp(id + n - 3, "GSA") == 0;
@@ -129,10 +131,6 @@ class MicroNMEALocationProvider : public LocationProvider {
                               nmea.getHDOP(), getTimestamp())) return false;
 #endif
         const uint8_t mode = currentFixMode();
-        // a 2D fix is valid but less precise: keep a recent 3D fix instead
-        if (mode == 2 && _lastFix.valid && _lastFix.fixMode == 3 &&
-            (uint32_t)(millis() - _lastFix.acquiredAt) < GPS_3D_FIX_PREFERRED_MS) return true;
-
         LastFix fix;
         fix.latitude = nmea.getLatitude();
         fix.longitude = nmea.getLongitude();
@@ -145,6 +143,10 @@ class MicroNMEALocationProvider : public LocationProvider {
         fix.acquiredAt = millis();
         fix.fixMode = mode;
         fix.valid = true;
+        _newestFix = fix;
+        // a 2D fix is valid but less precise: keep a recent 3D fix instead
+        if (mode == 2 && _lastFix.valid && _lastFix.fixMode == 3 &&
+            (uint32_t)(millis() - _lastFix.acquiredAt) < GPS_3D_FIX_PREFERRED_MS) return true;
         _lastFix = fix;
         return true;
     }
@@ -239,6 +241,8 @@ public:
     bool detect(uint32_t timeout_ms) override {
         return _driver->detect(timeout_ms);
     }
+
+    LastFix getNewestFix() const override { return _newestFix; }
 
     void setGpsPeriod(uint32_t seconds) override {
         _gpsPeriodSeconds = seconds;
