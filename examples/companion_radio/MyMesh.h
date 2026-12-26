@@ -180,6 +180,7 @@ private:
   void sosFixLoop();
   void sosFixEnd();
   int sosBattery();
+  bool sosFix(uint32_t max_age, double* lat, double* lon);
   int sosFromButton();                // the screen's button gesture, through lou_sos_press (L22-C10a)
   ResendList _resends;                // private messages the radio tries again by itself
   void checkResends();
@@ -269,6 +270,7 @@ public:
       sensors.setSettingValue("gps_interval", interval);
     }
     _prefs.getGpsPrefs()->apply(sensors);
+    if (_sos_fix.waiting() && _sos_fix.gpsWasOff()) sensors.setSettingValue("gps", "1");   // an alarm's wait keeps it on
   }
 #endif
 

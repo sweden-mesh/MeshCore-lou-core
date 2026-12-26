@@ -66,6 +66,19 @@ static inline bool sosParsePosition(const char* text, double* lat, double* lon) 
   return true;
 }
 
+// The position of an alarm is the GPS's own last fix and never the sensor manager's copy: that one is taken once per
+// `gps_interval`, up to a day, and holds the owner's saved place until then. Too old a fix is no position.
+#define SOS_FIX_FRESH_MILLIS  60000UL
+
+static inline bool sosFixPosition(bool valid, long lat_e6, long lon_e6, uint32_t age, uint32_t max_age, double* lat, double* lon) {
+  if (!valid || age > max_age) return false;
+  double a = lat_e6 / 1000000.0, b = lon_e6 / 1000000.0;
+  if (!sosPositionOk(a, b)) return false;
+  *lat = a;
+  *lon = b;
+  return true;
+}
+
 // One alarm is one message. A second within a minute is refused: a nervous thumb, an app that
 // retries, a button that bounces. The all-clear has its own minute.
 class SosLimiter {
@@ -99,6 +112,7 @@ public:
   void stop() { _on = false; }
   bool waiting() const { return _on; }
   bool gpsWasOff() const { return _gps_was_off; }
+  uint32_t waited(uint32_t now) const { return now - _start; }
   // What to do now. Either answer but NOTHING ends the wait.
   SosFixStep check(uint32_t now, bool has_fix) {
     if (!_on) return SOS_FIX_NOTHING;
