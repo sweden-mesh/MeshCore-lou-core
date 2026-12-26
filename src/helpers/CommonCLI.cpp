@@ -360,8 +360,10 @@ void CommonCLI::handleCommand(uint32_t sender_timestamp, char* command, char* re
           *(dp-1) = 0; // remove last CR
         }
       }
+#ifndef STM32_PLATFORM   // lou: none of these boards has a GPS, and the smallest has no room for the commands
     } else if (_prefs->getGpsPrefs()->handleCommand(command, *_sensors, reply)) {
       if (_prefs->getGpsPrefs()->isDirty()) savePrefs();
+#endif
     } else if (memcmp(command, "region", 6) == 0) {
       handleRegionCmd(command, reply);
 #if ENV_INCLUDE_GPS == 1
