@@ -6,11 +6,18 @@
 #include "fixedint.h"
 
 /* state */
+#ifdef ED25519_SHARED_SHA512
+/* Room for the Crypto library's SHA512 object: see src/helpers/SharedSha512.cpp. */
+typedef struct sha512_context_ {
+    uint64_t object[29];
+} sha512_context;
+#else
 typedef struct sha512_context_ {
     uint64_t  length, state[8];
     size_t curlen;
     unsigned char buf[128];
 } sha512_context;
+#endif
 
 
 int sha512_init(sha512_context * md);

@@ -70,7 +70,7 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install platformio
       - run: bash tools/lou-tests.sh
-      - run: pio test -e native -e native_kiss_modem -e native_gps -e native_ar
+      - run: pio test -e native -e native_kiss_modem -e native_gps -e native_ar -e native_shared_sha512
 
   build:
     needs: [plan, host-tests]

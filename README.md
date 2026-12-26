@@ -110,7 +110,7 @@ back to the pinned tag. [fork.md](https://github.com/sweden-mesh/lou-lib/blob/ma
 
 ```sh
 tools/lou-tests.sh      # copies lou-lib's host suites and test data into test/ (git-ignored)
-pio test -e native -e native_kiss_modem -e native_ar
+pio test -e native -e native_kiss_modem -e native_ar -e native_shared_sha512
 ```
 
 This is the list CI runs (`.github/workflows/run-unit-tests.yml`). Every pull request into

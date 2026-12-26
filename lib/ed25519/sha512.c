@@ -9,6 +9,8 @@
  * Tom St Denis, tomstdenis@gmail.com, http://libtom.org
  */
 
+#ifndef ED25519_SHARED_SHA512 /* else src/helpers/SharedSha512.cpp */
+
 #include "fixedint.h"
 #include "sha512.h"
 
@@ -273,3 +275,5 @@ int sha512(const unsigned char *message, size_t message_len, unsigned char *out)
     if ((ret = sha512_final(&ctx, out))) return ret;
     return 0;
 }
+
+#endif
