@@ -211,6 +211,16 @@ minutes when the list changed, so such a loss is limited to what came in during 
 after a start the saved file is kept as the fallback until the next write, so the app may see a
 message it already took once more. `get waiting.save` shows the setting and how many wait.
 
+A radio used by two apps in turn, say a phone over Bluetooth and a computer over USB, tells only the
+one that has it when a message comes. From lou-25 the other one is told when it takes over: after the
+answer to its first command comes the stock "message waiting" frame (`83`), if anything waits.
+
+## Going back to MeshCore's own firmware
+
+The name, the radio settings, the groups, the contacts and the phone's pairing stay, both ways. lou's
+own settings (power saving, low battery, trying again and the like) go back to their defaults once
+MeshCore's firmware has saved a setting, so set them again after coming back to lou.
+
 ## Quick start-up
 
 `set boot.quick on|off` (on by default; saved; from the next start) gathers what makes the radio
