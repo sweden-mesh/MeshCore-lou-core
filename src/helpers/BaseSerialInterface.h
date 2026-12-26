@@ -19,4 +19,7 @@ public:
   virtual bool isWriteBusy() const = 0;
   virtual size_t writeFrame(const uint8_t src[], size_t len) = 0;
   virtual size_t checkRecvFrame(uint8_t dest[]) = 0;
+
+  // lou: true once after another connection took the radio over (MultiSerialInterface).
+  virtual bool takenOver() { return false; }
 };

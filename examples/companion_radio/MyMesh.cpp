@@ -3150,6 +3150,11 @@ void MyMesh::checkSerialInterface() {
   size_t len = _serial->checkRecvFrame(cmd_frame);
   if (len > 0) {
     handleCmdFrame(len);
+    // lou: messages came while another connection had the radio, and this one was not told.
+    if (tellOfWaiting(_serial->takenOver(), offline_queue_len)) {
+      uint8_t frame[1] = { PUSH_CODE_MSG_WAITING };
+      _serial->writeFrame(frame, 1);
+    }
   } else if (_iter_started              // check if our ContactsIterator is 'running'
              && !_serial->isWriteBusy() // don't spam the Serial Interface too quickly!
   ) {

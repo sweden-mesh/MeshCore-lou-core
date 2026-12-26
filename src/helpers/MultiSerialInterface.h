@@ -153,6 +153,10 @@ public:
     return false;
   }
 
+#ifdef LOU_COMPANION
+  bool takenOver() override { return _takeover.takenOver(); }
+#endif
+
   // loop all interfaces
   void loop() override {
     for(auto iface : _interfaces){

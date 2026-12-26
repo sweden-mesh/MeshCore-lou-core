@@ -71,6 +71,7 @@
 #include <helpers/MeshEventListener.h>
 #include <helpers/AutoScope.h>
 #include <helpers/CompanionPower.h>
+#include <helpers/SerialTakeover.h>
 #include <helpers/LowBattery.h>
 #include <helpers/LouCompanion.h>
 #include <helpers/WaitingMessages.h>

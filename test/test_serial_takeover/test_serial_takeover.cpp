@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
-#include "helpers/SerialTakeover.h"
+#define LOU_COMPANION 1
+#include "helpers/MultiSerialInterface.h"
 
 // Slots as a combined companion has them.
 static const int BLE = 0, USB = 1, WIFI = 2;
@@ -92,6 +93,92 @@ TEST(SerialTakeover, SlotsOutOfRangeAreIgnored) {
   t.seen(SERIAL_TAKEOVER_MAX, true, true);
   t.gone(SERIAL_TAKEOVER_MAX);
   EXPECT_EQ(-1, t.active());
+}
+
+// lou-25: the side that takes over is told once that messages wait.
+TEST(SerialTakeover, ATakeoverIsToldOnce) {
+  SerialTakeover t;
+  t.seen(BLE, true, true);
+  t.frameFrom(BLE);
+  EXPECT_FALSE(t.takenOver());   // the first one there took over from nobody
+  t.frameFrom(USB);
+  EXPECT_TRUE(t.takenOver());
+  EXPECT_FALSE(t.takenOver());
+  t.frameFrom(USB);
+  EXPECT_FALSE(t.takenOver());
+  t.frameFrom(BLE);              // and back
+  EXPECT_TRUE(t.takenOver());
+}
+
+TEST(SerialTakeover, TheSamePhoneComingBackIsNoTakeover) {
+  SerialTakeover t;
+  t.seen(BLE, true, true);
+  t.seen(BLE, true, false);
+  t.seen(BLE, true, true);
+  t.frameFrom(BLE);
+  EXPECT_FALSE(t.takenOver());
+}
+
+TEST(SerialTakeover, AComputerThatTalksAfterThePhoneLeftTookOver) {
+  SerialTakeover t;
+  t.seen(BLE, true, true);
+  t.seen(BLE, true, false);
+  t.frameFrom(USB);
+  EXPECT_TRUE(t.takenOver());
+}
+
+TEST(SerialTakeover, APhoneThatConnectsWhileUsbHasTheRadioTookOver) {
+  SerialTakeover t;
+  t.frameFrom(USB);
+  t.seen(BLE, true, true);
+  t.frameFrom(BLE);
+  EXPECT_TRUE(t.takenOver());
+}
+
+TEST(SerialTakeover, OnlyATakeoverWithSomethingWaitingIsTold) {
+  EXPECT_TRUE(tellOfWaiting(true, 1));
+  EXPECT_TRUE(tellOfWaiting(true, 40));
+  EXPECT_FALSE(tellOfWaiting(true, 0));
+  EXPECT_FALSE(tellOfWaiting(false, 3));
+}
+
+// The same through the interface the companion talks to.
+class FakeLink : public BaseSerialInterface {
+public:
+  bool on = true, peer = false;
+  int in = 0, written = 0;
+  void enable() override { on = true; }
+  void disable() override { on = false; }
+  bool isEnabled() const override { return on; }
+  bool isConnected() const override { return peer; }
+  bool isWriteBusy() const override { return false; }
+  size_t writeFrame(const uint8_t[], size_t len) override { written++; return len; }
+  size_t checkRecvFrame(uint8_t dest[]) override { if (in == 0) return 0; in--; dest[0] = 10; return 1; }
+};
+
+TEST(MultiSerial, ThePhoneThatTakesTheRadioBackIsTheOneTold) {
+  FakeLink ble, usb;
+  MultiSerialInterface m;
+  m.addInterface(InterfaceType::Bluetooth, &ble);
+  m.addInterface(InterfaceType::USB, &usb);
+  m.enable();
+  uint8_t f[4];
+  ble.peer = true;
+  m.loop();
+  ble.in = 1;
+  EXPECT_EQ(1u, m.checkRecvFrame(f));
+  EXPECT_FALSE(m.takenOver());
+  usb.in = 1;
+  EXPECT_EQ(1u, m.checkRecvFrame(f));
+  EXPECT_TRUE(m.takenOver());
+  m.loop();
+  EXPECT_FALSE(m.takenOver());   // the phone is still linked: that alone takes nothing back
+  ble.in = 1;
+  EXPECT_EQ(1u, m.checkRecvFrame(f));
+  EXPECT_TRUE(m.takenOver());
+  m.writeFrame(f, 1);
+  EXPECT_EQ(1, ble.written);
+  EXPECT_EQ(0, usb.written);
 }
 
 int main(int argc, char** argv) {
