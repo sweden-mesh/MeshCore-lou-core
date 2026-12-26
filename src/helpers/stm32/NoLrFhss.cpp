@@ -2,8 +2,8 @@
 // uses, on boards whose flash is full. RadioLib has no switch for it, and SX126x::stageMode refers
 // to it whatever the modem is, so the linker keeps it. platformio.ini ([stm32_base], --wrap) leads
 // the four calls into SX126x_LR_FHSS.cpp here instead, and the code behind them falls away. Only a send
-// that reads the radio's mode wrong comes here, and it fails before anything is written to the radio. If RadioLib renames
-// them, the image only grows; when RadioLib is updated, check that their arguments and return types are still these (7.8.1).
+// that reads the radio's mode wrong comes here. It fails before any of the packet is written to the radio, and MeshCore
+// goes back to receiving. If RadioLib renames them, the image only grows; when RadioLib is updated, check that their arguments and return types are still these (7.8.1).
 #include <RadioLib.h>
 
 extern "C" {
