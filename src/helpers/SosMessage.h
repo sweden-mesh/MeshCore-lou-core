@@ -97,29 +97,56 @@ public:
 // A second alarm when a fix arrives (lou-22, L22-C10c). An alarm sent without a position switches
 // the radio's GPS on, when it has one, and sends once more, now with the position, if a fix comes
 // within 10 minutes: FieldMesh's behaviour. At most one more transmission per alarm. An all-clear,
-// or an alarm sent with a position, ends the wait; so do the 10 minutes. A GPS the alarm switched
-// on goes off again when the wait ends.
+// or an alarm sent with a position, ends the wait; so do the 10 minutes. A new alarm without a
+// position starts the 10 minutes again and leaves the GPS searching as it was. A GPS the alarm
+// switched on goes off again when the wait ends.
 
-#define SOS_FIX_WAIT_MILLIS  600000UL
+#define SOS_FIX_WAIT_MILLIS   600000UL
+#define SOS_FIX_RETRY_MILLIS  1000UL     // a second alarm that could not be sent is tried again this often
+
+// A GPS that sleeps between its looks is woken by a new period: it looks at once, and again this
+// soon after a look that found nothing. Not 0: a GPS asleep when it is set to 0 stays asleep.
+#define SOS_FIX_GPS_PERIOD_SECS  1
 
 enum SosFixStep { SOS_FIX_NOTHING = 0, SOS_FIX_SEND, SOS_FIX_GIVE_UP };
 
 class SosFixWait {
-  uint32_t _start = 0;
-  bool _on = false, _gps_was_off = false;
+  uint32_t _start = 0, _tried = 0;
+  bool _on = false, _gps_was_off = false, _woken = false, _failed = false;
 public:
-  void start(uint32_t now, bool gps_was_off) { _start = now; _on = true; _gps_was_off = gps_was_off; }
+  // True when the GPS is to be switched on now: it is off, and no earlier alarm's wait has it on.
+  bool start(uint32_t now, bool gps_was_off) {
+    bool switch_on = gps_was_off && !(_on && _gps_was_off);
+    if (!_on) _woken = false;
+    _start = now;
+    _on = true;
+    _failed = false;
+    _gps_was_off = gps_was_off;
+    return switch_on;
+  }
   void stop() { _on = false; }
   bool waiting() const { return _on; }
   bool gpsWasOff() const { return _gps_was_off; }
   uint32_t waited(uint32_t now) const { return now - _start; }
-  // What to do now. Either answer but NOTHING ends the wait.
+
+  // True when the GPS sleeps between its looks and is to be given SOS_FIX_GPS_PERIOD_SECS.
+  bool wakesGps(uint32_t period_secs, bool gps_active) {
+    if (!_on || gps_active || period_secs <= SOS_FIX_GPS_PERIOD_SECS) return false;
+    _woken = true;
+    return true;
+  }
+  // True when the owner's own period is to be put back at the end of the wait.
+  bool gpsWoken() const { return _woken; }
+
+  // What to do now. After SEND the wait goes on until stop(), called when the alarm has gone out:
+  // one that could not be sent (`notSent`) is tried again.
   SosFixStep check(uint32_t now, bool has_fix) {
     if (!_on) return SOS_FIX_NOTHING;
-    if (now - _start >= SOS_FIX_WAIT_MILLIS) { _on = false; return SOS_FIX_GIVE_UP; }   // across the wrap too
-    if (has_fix) { _on = false; return SOS_FIX_SEND; }
-    return SOS_FIX_NOTHING;
+    if (now - _start >= SOS_FIX_WAIT_MILLIS) return SOS_FIX_GIVE_UP;   // across the wrap too
+    if (!has_fix || (_failed && now - _tried < SOS_FIX_RETRY_MILLIS)) return SOS_FIX_NOTHING;
+    return SOS_FIX_SEND;
   }
+  void notSent(uint32_t now) { _tried = now; _failed = true; }
 };
 
 // An alarm heard (lou-22, L22-C10b). A radio with a buzzer, a vibration motor or a screen sounds

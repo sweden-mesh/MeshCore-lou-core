@@ -144,6 +144,8 @@ public:
     _lou_pm = pm_supported; _lou_wifi = wifi_active; _lou_usb = usb_host; _lou_gps = gps_fixing;
   }
   void handleCmdFrame(size_t len);
+  // lou: an alarm is waiting for a fix, so nothing else may let the GPS sleep.
+  bool sosWaitsForFix() const { return _sos_fix.waiting(); }
 
   void enterCLIRescue() override;
   void savePrefs() override {

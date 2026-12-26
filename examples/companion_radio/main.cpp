@@ -473,7 +473,7 @@ void loop() {
       static bool gps_held = false;
       bool gps_switch = (in_force & POWER_SW_GPS) != 0;
       LocationProvider* location = sensors.getLocationProvider();
-      if (location != NULL && (gps_switch || gps_held)) {
+      if (location != NULL && (gps_switch || gps_held) && !the_mesh.sosWaitsForFix()) {
         uint32_t want = powerGpsPeriod(the_mesh.getNodePrefs()->gps_period, gps_switch);
         if (location->getGpsPeriod() != want) location->setGpsPeriod(want);
         gps_held = gps_switch;

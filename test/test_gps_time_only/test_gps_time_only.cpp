@@ -9,6 +9,7 @@
 #include "helpers/sensors/RakLocationProvider.h"
 #include "helpers/CommonGpsPrefs.h"
 #include "helpers/GpsClockLogic.h"
+#include "helpers/SosMessage.h"
 
 void LocationProvider::sendSentence(const char*) {}
 
@@ -143,6 +144,74 @@ TEST_F(Bench, TheNewestFixIsAlsoA2DOne) {
   EXPECT_NEAR(57123456, gps.getNewestFix().latitude, 100);
   gps.setGpsOn(false);
   EXPECT_EQ(g_ms, gps.getNewestFix().acquiredAt) << "a stop makes nothing new";
+}
+
+// An alarm needs a place now, from a GPS that sleeps half an hour between its looks (L25-6). What
+// the companion's sosFixLoop does each time round, with the real provider.
+struct SleepingGps : Bench {
+  SosFixWait wait;
+
+  void sleep() {
+    gps.setGpsPeriod(1800);
+    gps.setGpsOn(true);
+    for (int i = 0; i < 120 && gps.isActive(); i++) tick(true);
+    ASSERT_EQ(LOW, g_pin[POWER]) << "asleep after a good fix";
+    for (int i = 0; i < 90; i++) tick(true);
+    ASSERT_EQ(LOW, g_pin[POWER]);
+  }
+
+  // Seconds until a fix newer than the alarm, or -1.
+  int secondsToFix(int blind_seconds, int limit, bool wakes = true) {
+    for (int i = 1; i <= limit; i++) {
+      if (wakes && wait.wakesGps(gps.getGpsPeriod(), gps.isActive())) gps.setGpsPeriod(SOS_FIX_GPS_PERIOD_SECS);
+      tick(i > blind_seconds);
+      const LocationProvider::LastFix f = gps.getNewestFix();
+      if (f.valid && (uint32_t)(millis() - f.acquiredAt) < wait.waited(millis())) return i;
+    }
+    return -1;
+  }
+};
+
+TEST_F(SleepingGps, AnAlarmWakesItAtOnce) {
+  sleep();
+  wait.start(millis(), false);
+  int s = secondsToFix(0, 600);
+  EXPECT_GT(s, 0);
+  EXPECT_LE(s, 5);
+}
+
+TEST_F(SleepingGps, WithoutTheWakingTheTenMinutesPass) {
+  sleep();
+  wait.start(millis(), false);
+  EXPECT_EQ(-1, secondsToFix(0, 600, false)) << "the fault: the alarm waits for a GPS that sleeps on";
+}
+
+TEST_F(SleepingGps, APeriodOfNoughtWouldNotWakeIt) {
+  sleep();
+  gps.setGpsPeriod(0);
+  for (int i = 0; i < 600; i++) tick(true);
+  EXPECT_EQ(LOW, g_pin[POWER]) << "why SOS_FIX_GPS_PERIOD_SECS is not 0";
+}
+
+// Under a roof for seven minutes: the look gives up after five, and must begin again at once.
+TEST_F(SleepingGps, ItLooksAgainAfterALookThatFoundNothing) {
+  sleep();
+  wait.start(millis(), false);
+  int s = secondsToFix(420, 600);
+  EXPECT_GT(s, 420);
+  EXPECT_LE(s, 430);
+}
+
+TEST_F(SleepingGps, WithItsOwnPeriodBackItSleepsAgain) {
+  sleep();
+  wait.start(millis(), false);
+  secondsToFix(0, 600);
+  ASSERT_TRUE(wait.gpsWoken());
+  wait.stop();
+  gps.setGpsPeriod(1800);
+  for (int i = 0; i < 120; i++) tick(true);
+  EXPECT_EQ(LOW, g_pin[POWER]);
+  EXPECT_EQ(1800u, gps.getGpsPeriod());
 }
 
 TEST_F(Bench, WithoutAFixTheClockStays) {

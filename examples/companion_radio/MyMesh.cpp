@@ -2373,6 +2373,7 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
   #endif
     const char* rest = command[3] ? &command[4] : "";
     bool clear = strcmp(rest, "clear") == 0;
+    if (clear && _sos_fix.waiting()) sosFixEnd();   // also when the all-clear itself is refused below
     SosLimiter& limiter = clear ? _sos_clear_limit : _sos_limit;
     uint32_t now = millis();
     int pct = sosBattery();
@@ -2407,11 +2408,12 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
       sprintf(reply, "> sent: %s", text);
       // An alarm without a position waits up to 10 minutes for a fix and then sends once more,
       // with it (L22-C10c); an all-clear or an alarm with a position ends that wait.
-      if (_sos_fix.waiting()) sosFixEnd();
       if (!clear && strstr(text, "no GPS") != NULL && sensors.getLocationProvider() != NULL) {
-        bool was_off = !_prefs.gps_enabled;
-        if (was_off) sensors.setSettingValue("gps", "1");   // for this wait only, not saved
-        _sos_fix.start((uint32_t)uptime.getMillis(), was_off);
+        if (_sos_fix.start((uint32_t)uptime.getMillis(), !_prefs.gps_enabled)) {
+          sensors.setSettingValue("gps", "1");   // for this wait only, not saved
+        }
+      } else if (_sos_fix.waiting()) {
+        sosFixEnd();
       }
     }
     return true;
@@ -3195,13 +3197,18 @@ void MyMesh::loop() {
 // lou: the second alarm, once a fix has come (helpers/SosMessage.h, L22-C10c).
 void MyMesh::sosFixLoop() {
   uint32_t now = (uint32_t)uptime.getMillis();
+  LocationProvider* gps = sensors.getLocationProvider();
+  if (gps != NULL && _sos_fix.wakesGps(gps->getGpsPeriod(), gps->isActive())) gps->setGpsPeriod(SOS_FIX_GPS_PERIOD_SECS);
   double lat = 0, lon = 0;
   bool fix = sosFix(_sos_fix.waited(now), &lat, &lon);   // one found since the alarm, not one from before it
   SosFixStep step = _sos_fix.check(now, fix);
   if (step == SOS_FIX_SEND) {
     char text[SOS_TEXT_MAX];
     sosText(true, lat, lon, sosBattery(), text, sizeof(text));
-    sendOnSosChannel(text);
+    if (!sendOnSosChannel(text)) {
+      _sos_fix.notSent(now);
+      return;
+    }
   }
   if (step != SOS_FIX_NOTHING) sosFixEnd();
 }
@@ -3237,9 +3244,11 @@ int MyMesh::sosFromButton() {
 }
 #endif
 
-// The wait is over: a GPS the alarm switched on goes off again.
+// The wait is over: a GPS the alarm switched on goes off again, one it woke gets its period back.
 void MyMesh::sosFixEnd() {
   _sos_fix.stop();
+  LocationProvider* gps = sensors.getLocationProvider();
+  if (gps != NULL && _sos_fix.gpsWoken()) gps->setGpsPeriod(_prefs.gps_period);
   if (_sos_fix.gpsWasOff() && !_prefs.gps_enabled) sensors.setSettingValue("gps", "0");
 }
 
