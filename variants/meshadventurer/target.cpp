@@ -63,6 +63,7 @@ bool MASensorManager::querySensors(uint8_t requester_permissions, CayenneLPP& te
 void MASensorManager::loop() {
   static long next_gps_update = 0;
   _location->loop();
+  if(!_location->isGpsOn()) next_gps_update = millis();   // lou: never left so far behind that the difference turns
   if((long)(millis() - next_gps_update) > 0 && _location->isGpsOn()) {
     if(_location->hasValidFix()) {
       node_lat = ((double)_location->getLatitude()) / 1000000.;

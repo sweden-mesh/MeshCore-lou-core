@@ -85,6 +85,7 @@ struct Bench : ::testing::Test {
     EXPECT_FALSE(gps.isValid()) << when;
     EXPECT_FALSE(gps.hasValidFix()) << when;
     EXPECT_FALSE(gps.getLastFix().valid) << when;
+    EXPECT_FALSE(gps.getNewestFix().valid) << when;
     EXPECT_TRUE(gps.getLatitude() == 0 || gps.getLatitude() == NO_DEGREES) << when << gps.getLatitude();
     EXPECT_TRUE(gps.getLongitude() == 0 || gps.getLongitude() == NO_DEGREES) << when << gps.getLongitude();
     EXPECT_NE(210000, gps.getAltitude()) << when;
@@ -123,6 +124,25 @@ TEST_F(Bench, WithTheGpsOnTheSameFixIsReported) {
   EXPECT_NEAR(14.654321, sensors.node_lon, 0.0001);
   EXPECT_TRUE(telemetryHasPosition());
   EXPECT_GE(clock.getCurrentTime(), NOON);
+}
+
+// Under a poor sky the fix goes from 3D to 2D. The last fix stays the better 3D one for minutes; the
+// newest is where the radio is now, which is what an alarm needs.
+TEST_F(Bench, TheNewestFixIsAlsoA2DOne) {
+  gps.setGpsOn(true);
+  EXPECT_FALSE(gps.getNewestFix().valid);
+  say("GPGSA,A,3,01,02,03,04,05,06,07,08,09,,,,1.8,1.0,1.5");
+  tick(true);
+  ASSERT_EQ(3, gps.getLastFix().fixMode);
+  EXPECT_EQ(gps.getLastFix().acquiredAt, gps.getNewestFix().acquiredAt);
+  const unsigned long found = g_ms;
+  for (int i = 0; i < 120; i++) { say("GPGSA,A,2,01,02,03,,,,,,,,,,3.8,3.0,2.5"); tick(true); }
+  EXPECT_EQ(found, gps.getLastFix().acquiredAt);
+  EXPECT_EQ(g_ms, gps.getNewestFix().acquiredAt);
+  EXPECT_EQ(2, gps.getNewestFix().fixMode);
+  EXPECT_NEAR(57123456, gps.getNewestFix().latitude, 100);
+  gps.setGpsOn(false);
+  EXPECT_EQ(g_ms, gps.getNewestFix().acquiredAt) << "a stop makes nothing new";
 }
 
 TEST_F(Bench, WithoutAFixTheClockStays) {
@@ -354,7 +374,7 @@ struct Rak : ::testing::Test {
     g_ms += 60000;
     clock.setCurrentTime(LOST);
     Serial1.in.clear();
-    g_ublox_there = true; g_ublox_fix = false; g_ublox_month = 12; g_ublox_year = 2026;
+    g_ublox_there = true; g_ublox_fix = false; g_ublox_answers = true; g_ublox_month = 12; g_ublox_year = 2026;
   }
   void TearDown() override { g_ublox_there = false; }
   void run(int seconds) { for (int i = 0; i < seconds; i++) { g_ms += 1000; gps.loop(); } }
@@ -363,6 +383,7 @@ struct Rak : ::testing::Test {
     EXPECT_FALSE(gps.isValid());
     EXPECT_FALSE(gps.hasValidFix());
     EXPECT_FALSE(gps.getLastFix().valid);
+    EXPECT_FALSE(gps.getNewestFix().valid);
     EXPECT_NE(57123456, gps.getLatitude());
     EXPECT_NE(14654321, gps.getLongitude());
   }
@@ -398,6 +419,47 @@ TEST_F(Rak, UbloxOnAsUsualKeepsTheFix) {
   run(1);
   EXPECT_EQ(57123456, gps.getLatitude());
   EXPECT_GE(clock.getCurrentTime(), NOON);
+}
+
+// An alarm switches the GPS on: while the module starts, the library still holds the fix from last time.
+TEST_F(Rak, UbloxStartedAgainDoesNotGiveTheFixFromBeforeAsNew) {
+  ASSERT_TRUE(gps.autoDetect());
+  gps.setGpsOn(true);
+  g_ublox_fix = true;
+  run(1);
+  const unsigned long found = gps.getNewestFix().acquiredAt;
+  ASSERT_EQ(g_ms, found);
+  gps.setGpsOn(false);
+  run(3600);
+  g_ublox_answers = false;
+  gps.setGpsOn(true);
+  run(5);
+  EXPECT_FALSE(gps.isValid());
+  EXPECT_EQ(found, gps.getNewestFix().acquiredAt) << "starting: nothing new";
+  g_ublox_answers = true;
+  g_ublox_fix = false;
+  run(5);
+  EXPECT_EQ(found, gps.getNewestFix().acquiredAt) << "searching: nothing new";
+  g_ublox_fix = true;
+  run(1);
+  EXPECT_EQ(g_ms, gps.getNewestFix().acquiredAt);
+}
+
+TEST_F(Rak, UbloxThatStopsAnsweringHasNoFixAfterSeconds) {
+  ASSERT_TRUE(gps.autoDetect());
+  gps.setGpsOn(true);
+  g_ublox_fix = true;
+  run(1);
+  const unsigned long found = g_ms;
+  g_ublox_answers = false;
+  run(2);
+  EXPECT_TRUE(gps.isValid()) << "a missed answer or two is ordinary";
+  run(600);
+  EXPECT_FALSE(gps.isValid());
+  EXPECT_LE(gps.getNewestFix().acquiredAt, found + 5000);
+  g_ublox_answers = true;
+  run(1);
+  EXPECT_EQ(g_ms, gps.getNewestFix().acquiredAt);
 }
 
 TEST_F(Rak, UbloxWithAnImpossibleDateLeavesTheClock) {

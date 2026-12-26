@@ -64,6 +64,7 @@ void NanoG2UltraSensorManager::loop() {
   static long next_gps_update = 0;
 
   if (!_location->isGpsOn()) {
+    next_gps_update = millis(); // lou: never left so far behind that the difference turns
     return; // GPS is not active, skip further processing
   }
 

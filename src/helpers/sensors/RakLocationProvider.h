@@ -69,6 +69,10 @@ public:
         return _useI2c ? _lastFix : _nmea.getLastFix();
     }
 
+    LastFix getNewestFix() const override {
+        return _useI2c ? _lastFix : _nmea.getNewestFix();
+    }
+
     long getTimestamp() override {
         return _useI2c ? _lastFix.timestamp : _nmea.getTimestamp();
     }

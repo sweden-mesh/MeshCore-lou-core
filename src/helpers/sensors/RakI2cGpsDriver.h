@@ -12,7 +12,8 @@ class RakI2cGpsDriver : public GpsDriver {
     uint8_t _powerPin = 0;
     bool _detected = false;
     bool _started = false;
-    bool _pvtSeen = false;   // a NAV-PVT has been received since boot
+    bool _pvtSeen = false;   // a NAV-PVT has been received since the last begin()
+    unsigned long _pvtAt = 0;
 
     bool probeRak12500(uint8_t powerPin) {
 #if defined(ETHERNET_ENABLED) && defined(RAK_BOARD)
@@ -61,6 +62,7 @@ public:
 
     void begin() override {
         if (!_detected) return;
+        _pvtSeen = false;   // lou: the library still holds the reply, and the fix, from before the power went
 #ifndef RAK_3401
         pinMode(_powerPin, OUTPUT);
         digitalWrite(_powerPin, HIGH);
@@ -101,10 +103,12 @@ public:
         if (!_started) return false;
         // The library allocates its NAV-PVT record without clearing it: until the first reply has
         // arrived, the fix flag and every other field are whatever was on the heap.
-        if (!_pvtSeen) {
-            if (!_gnss.getPVT(8)) return false;
+        if (_gnss.getPVT(8)) {
             _pvtSeen = true;
+            _pvtAt = millis();
         }
+        // lou: a module that no longer answers has no fix, but the library goes on giving its last one
+        if (!_pvtSeen || (uint32_t)(millis() - _pvtAt) > 5000) return false;
         return _gnss.getGnssFixOk(8);
     }
     long getLatitude() { return _gnss.getLatitude(2) / 10; }

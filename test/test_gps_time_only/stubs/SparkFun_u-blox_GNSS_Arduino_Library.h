@@ -9,6 +9,7 @@ enum { SFE_UBLOX_GNSS_ID_GPS, SFE_UBLOX_GNSS_ID_GALILEO, SFE_UBLOX_GNSS_ID_GLONA
        SFE_UBLOX_GNSS_ID_BEIDOU, SFE_UBLOX_GNSS_ID_IMES, SFE_UBLOX_GNSS_ID_QZSS };
 
 inline bool g_ublox_there = false, g_ublox_fix = false;
+inline bool g_ublox_answers = true;   // false: it is starting, the poll times out
 inline int g_ublox_month = 12;
 inline int g_ublox_year = 2026;
 
@@ -18,8 +19,10 @@ struct SFE_UBLOX_GNSS {
   void enableGNSS(bool, int) {}
   void setMeasurementRate(int) {}
   void saveConfigSelective(int) {}
-  bool getPVT(int) { return true; }
-  bool getGnssFixOk(int) { return g_ublox_fix; }
+  // As the library: the last reply is kept, and a poll that fails still gives its fix flag.
+  bool kept_fix = false;
+  bool getPVT(int) { if (g_ublox_answers) kept_fix = g_ublox_fix; return g_ublox_answers; }
+  bool getGnssFixOk(int wait) { getPVT(wait); return kept_fix; }
   long getLatitude(int) { return 571234560L; }
   long getLongitude(int) { return 146543210L; }
   long getAltitude(int) { return 210000L; }
