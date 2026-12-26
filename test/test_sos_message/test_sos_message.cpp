@@ -258,6 +258,11 @@ TEST(SosFixWait, WakesAGpsThatSleepsBetweenItsLooks) {
   EXPECT_FALSE(w.gpsWoken()) << "a new wait, nothing woken yet";
 }
 
+// A GPS that is asleep when its period is set to 0 stays asleep, so the alarm would wait in vain.
+TEST(SosFixWait, ThePeriodThatWakesTheGpsIsNeverNought) {
+  EXPECT_GT(SOS_FIX_GPS_PERIOD_SECS, 0);
+}
+
 TEST(SosFixWait, StoppedByAnAllClear) {
   SosFixWait w;
   w.start(1000, true);

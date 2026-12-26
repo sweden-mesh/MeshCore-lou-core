@@ -86,6 +86,18 @@ TEST(SerialTakeover, AConnectionSwitchedOffIsNobody) {
   EXPECT_EQ(USB, t.active());
 }
 
+// The first frame may come before the loop has seen the connection: whoever talks is kept, and only
+// a connection that was seen and then ends lets go of the radio.
+TEST(SerialTakeover, AFrameBeforeTheConnectionIsSeenCounts) {
+  SerialTakeover t;
+  t.frameFrom(1);
+  t.seen(1, true, false);
+  EXPECT_EQ(1, t.active());
+  t.seen(1, true, true);
+  t.seen(1, true, false);
+  EXPECT_EQ(-1, t.active());
+}
+
 TEST(SerialTakeover, SlotsOutOfRangeAreIgnored) {
   SerialTakeover t;
   t.frameFrom(SERIAL_TAKEOVER_MAX);
