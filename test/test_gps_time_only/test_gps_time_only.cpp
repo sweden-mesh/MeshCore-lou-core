@@ -7,6 +7,8 @@
 #include "helpers/sensors/EnvironmentSensorManager.h"
 #include "helpers/sensors/MicroNMEALocationProvider.h"
 #include "helpers/sensors/RakLocationProvider.h"
+#define PIN_GPS_STANDBY 7
+#include "../../variants/nano_g2_ultra/NanoG2UltraGpsDriver.h"
 #include "helpers/CommonGpsPrefs.h"
 #include "helpers/GpsClockLogic.h"
 #include "helpers/SosMessage.h"
@@ -212,6 +214,26 @@ TEST_F(SleepingGps, WithItsOwnPeriodBackItSleepsAgain) {
   for (int i = 0; i < 120; i++) tick(true);
   EXPECT_EQ(LOW, g_pin[POWER]);
   EXPECT_EQ(1800u, gps.getGpsPeriod());
+}
+
+// The Nano G2 Ultra does not read its GPS while that is off, so its last sentences wait in the serial
+// port. Read at the next start they would be a fix found just now, hours away from here.
+TEST_F(Bench, ASentenceFromBeforeTheStopIsNotReadAsANewFix) {
+  NanoG2UltraGpsDriver nano(Serial1);
+  MicroNMEALocationProvider its(nano, &clock);
+  its.setGpsOn(true);
+  its.setGpsOn(false);
+  g_pin[POWER] = HIGH;   // tick() lets the receiver speak
+  tick(true);
+  Serial1.in.clear();
+  say("GPGGA,120001.00,5707.4074,N,01439.2593,E,1,09,1.0,210.0,M,35.0,M,,");
+  g_ms += 3600000;
+  its.setGpsOn(true);
+  its.loop();
+  EXPECT_FALSE(its.getNewestFix().valid);
+  say("GPGGA,130001.00,5707.4074,N,01439.2593,E,1,09,1.0,210.0,M,35.0,M,,");
+  its.loop();
+  EXPECT_TRUE(its.getNewestFix().valid) << "the next one counts";
 }
 
 TEST_F(Bench, WithoutAFixTheClockStays) {

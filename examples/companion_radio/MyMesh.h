@@ -76,6 +76,7 @@
 #include <helpers/WaitingMessages.h>
 #include <helpers/TwoCopies.h>
 #include <helpers/BlockList.h>
+#include <helpers/OwnPlace.h>
 #include <helpers/PositionRounding.h>
 #include <helpers/SosMessage.h>
 #include <helpers/SosButton.h>
@@ -149,8 +150,7 @@ public:
 
   void enterCLIRescue() override;
   void savePrefs() override {
-    _prefs.node_lat = sensors.node_lat;
-    _prefs.node_lon = sensors.node_lon;
+    placeToSave(_prefs.lou_own_place, sensors.node_lat, sensors.node_lon, &_prefs.node_lat, &_prefs.node_lon);   // lou: helpers/OwnPlace.h
     regionSaveWrite(_prefs, _prefs.lou_region_save, [this]() { return _store->savePrefs(_prefs); });   // lou: helpers/RegionSave.h
     _prefs.clearDirty();
   }

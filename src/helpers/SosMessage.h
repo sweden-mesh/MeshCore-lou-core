@@ -114,15 +114,14 @@ class SosFixWait {
   uint32_t _start = 0, _tried = 0;
   bool _on = false, _gps_was_off = false, _woken = false, _failed = false;
 public:
-  // True when the GPS is to be switched on now: it is off, and no earlier alarm's wait has it on.
+  // True when the GPS is to be switched on now. An earlier alarm's wait may have it on already.
   bool start(uint32_t now, bool gps_was_off) {
-    bool switch_on = gps_was_off && !(_on && _gps_was_off);
+    _gps_was_off = gps_was_off || (_on && _gps_was_off);   // on by an earlier alarm: still to go off
     if (!_on) _woken = false;
     _start = now;
     _on = true;
     _failed = false;
-    _gps_was_off = gps_was_off;
-    return switch_on;
+    return gps_was_off;
   }
   void stop() { _on = false; }
   bool waiting() const { return _on; }

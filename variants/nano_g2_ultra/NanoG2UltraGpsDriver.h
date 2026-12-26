@@ -14,6 +14,7 @@ public:
 
     digitalWrite(PIN_GPS_STANDBY, HIGH);
     NmeaGpsDriver::begin();
+    drain();   // lou: what came before the last stop is an old place, and would be read as a new one
     delay(1000);
   }
 

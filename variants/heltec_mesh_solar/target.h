@@ -29,6 +29,7 @@ public:
   const char* getSettingName(int i) const override;
   const char* getSettingValue(int i) const override;
   bool setSettingValue(const char* name, const char* value) override;
+  LocationProvider* getLocationProvider() override { return gps_detected ? _location : NULL; }   // lou: a second alarm with a position (L25-6)
 };
 
 class SolarExternalWatchdog : public ExternalWatchdogManager {

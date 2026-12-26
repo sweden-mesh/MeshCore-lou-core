@@ -1,4 +1,5 @@
 #include <gtest/gtest.h>
+#include <helpers/OwnPlace.h>
 #include "helpers/PositionRounding.h"
 
 // Invented places, none of them anybody's.
@@ -122,6 +123,39 @@ TEST(PositionCos, WithinAFewTenthsOfAPerCentOfCosAtEveryWholeDegree) {
   EXPECT_DOUBLE_EQ(1.0, positionCosLatitude(0));
   EXPECT_DOUBLE_EQ(0.0, positionCosLatitude(90));
   EXPECT_DOUBLE_EQ(0.0, positionCosLatitude(-95)) << "beyond the pole: no width, the caller's floor holds";
+}
+
+// The place the owner saved (helpers/OwnPlace.h, L25-6). All places are invented.
+TEST(OwnPlace, OneTheOwnerSetsIsTheirs) {
+  EXPECT_TRUE(ownPlaceAfterSet(false, 57123456, 14654321, false, 0, 0));
+  EXPECT_TRUE(ownPlaceAfterSet(false, 57123456, 14654321, true, 58.5, 15.5)) << "another than the GPS's";
+  EXPECT_TRUE(ownPlaceAfterSet(true, -33500000, -70600000, false, 57.1, 14.6));
+  EXPECT_TRUE(ownPlaceAfterSet(false, 0, 14000000, false, 0, 0)) << "the equator is a place";
+}
+
+TEST(OwnPlace, NoughtTakesItAway) {
+  EXPECT_FALSE(ownPlaceAfterSet(true, 0, 0, false, 57.1, 14.6));
+  EXPECT_FALSE(ownPlaceAfterSet(true, 0, 0, true, 0, 0));
+}
+
+TEST(OwnPlace, TheGpssOwnPlaceSentBackByAnAppChangesNothing) {
+  EXPECT_FALSE(ownPlaceAfterSet(false, 57123456, 14654321, true, 57.1234567, 14.6543209));
+  EXPECT_TRUE(ownPlaceAfterSet(true, 57123456, 14654321, true, 57.123456, 14.654321));
+  EXPECT_TRUE(ownPlaceAfterSet(false, 57123456, 14654321, false, 57.123456, 14.654321)) << "GPS off: the owner agrees to it";
+  EXPECT_TRUE(ownPlaceAfterSet(false, 57123459, 14654321, true, 57.123456, 14.654321)) << "moved a little";
+  EXPECT_TRUE(ownPlaceAfterSet(false, 57123456, 14654324, true, 57.123456, 14.654321));
+  EXPECT_TRUE(ownPlaceAfterSet(false, 57123453, 14654321, true, 57.123456, 14.654321));
+  EXPECT_TRUE(ownPlaceAfterSet(false, 57123456, 14654318, true, 57.123456, 14.654321));
+}
+
+TEST(OwnPlace, ItStaysWhenSettingsAreSavedOnATrip) {
+  double lat = 57.5, lon = 14.5;
+  placeToSave(true, 59.3, 18.1, &lat, &lon);
+  EXPECT_EQ(57.5, lat);
+  EXPECT_EQ(14.5, lon);
+  placeToSave(false, 59.3, 18.1, &lat, &lon);
+  EXPECT_EQ(59.3, lat) << "none set: the last one known, as in MeshCore";
+  EXPECT_EQ(18.1, lon);
 }
 
 int main(int argc, char** argv) {

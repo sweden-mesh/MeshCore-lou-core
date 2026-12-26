@@ -64,6 +64,7 @@ public:
   uint8_t lou_waiting_save = 0;    // minutes between lazy saves of the waiting messages, helpers/WaitingMessages.h (0: off)
   uint8_t lou_boot_quick = 1;      // quick start-up, helpers/BootQuick.h (0: start as stock)
   uint8_t lou_region_save = 0;     // 1: a learned region is written to flash too, helpers/RegionSave.h (0: RAM only)
+  uint8_t lou_own_place = 0;       // 1: node_lat, node_lon were set by the owner, helpers/OwnPlace.h (0: the last ones known)
 #ifdef LOU_COMPANION
   uint8_t lou_sos_button = 0;      // 1: click, then hold the button 5 s to send an alarm, helpers/SosButton.h
 #endif
@@ -249,6 +250,7 @@ private:
       def("lou_wait_save", _parent->lou_waiting_save);
       def("lou_boot_q", _parent->lou_boot_quick);
       def("lou_reg_save", _parent->lou_region_save);
+      def("lou_own_place", _parent->lou_own_place);
 #ifdef LOU_COMPANION
       def("lou_sos_btn", _parent->lou_sos_button);
 #endif
@@ -342,6 +344,7 @@ public:
     lou_waiting_save = o.lou_waiting_save;
     lou_boot_quick = o.lou_boot_quick;
     lou_region_save = o.lou_region_save;
+    lou_own_place = o.lou_own_place;
 #ifdef LOU_COMPANION
     lou_sos_button = o.lou_sos_button;
 #endif

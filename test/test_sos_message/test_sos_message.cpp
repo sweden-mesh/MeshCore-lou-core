@@ -221,7 +221,7 @@ TEST(SosFixWait, TheTryAgainIsRightAcrossTheMillisWrap) {
 TEST(SosFixWait, ANewAlarmDuringTheWaitRestartsTheTenMinutesAndNotTheGps) {
   SosFixWait w;
   EXPECT_TRUE(w.start(1000, true)) << "off: switched on";
-  EXPECT_FALSE(w.start(301000, true)) << "on already, by the first alarm";
+  EXPECT_FALSE(w.start(301000, false)) << "on already, by the first alarm";
   EXPECT_TRUE(w.gpsWasOff()) << "still to go off at the end";
   EXPECT_EQ(SOS_FIX_NOTHING, w.check(1000 + SOS_FIX_WAIT_MILLIS, false)) << "the first alarm's ten minutes";
   EXPECT_EQ(SOS_FIX_GIVE_UP, w.check(301000 + SOS_FIX_WAIT_MILLIS, false));
@@ -235,6 +235,9 @@ TEST(SosFixWait, AGpsTheOwnerHasOnIsNeverSwitched) {
   EXPECT_FALSE(w.start(2000, false));
   EXPECT_FALSE(w.gpsWasOff());
   EXPECT_TRUE(w.start(3000, true)) << "the owner switched it off during the wait";
+  w.stop();
+  w.start(5000, false);
+  EXPECT_FALSE(w.gpsWasOff()) << "an earlier wait says nothing about this one";
 }
 
 TEST(SosFixWait, WakesAGpsThatSleepsBetweenItsLooks) {

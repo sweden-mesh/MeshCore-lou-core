@@ -1436,8 +1436,14 @@ void MyMesh::handleCmdFrame(size_t len) {
       memcpy(&alt, &cmd_frame[9], 4); // for FUTURE support
     }
     if (lat <= 90 * 1E6 && lat >= -90 * 1E6 && lon <= 180 * 1E6 && lon >= -180 * 1E6) {
+      LocationProvider* gps = sensors.getLocationProvider();
+      _prefs.lou_own_place = ownPlaceAfterSet(_prefs.lou_own_place, lat, lon, gps != NULL && gps->isGpsOn(), sensors.node_lat, sensors.node_lon);   // lou: helpers/OwnPlace.h
       sensors.node_lat = ((double)lat) / 1000000.0;
       sensors.node_lon = ((double)lon) / 1000000.0;
+      if (_prefs.lou_own_place) {
+        _prefs.node_lat = sensors.node_lat;
+        _prefs.node_lon = sensors.node_lon;
+      }
       savePrefs();
       writeOKFrame();
     } else {
@@ -2394,7 +2400,7 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
         has = true;
       } else {
         LocationProvider* gps = sensors.getLocationProvider();
-        has = _prefs.gps_enabled && gps != NULL && gps->isValid() && sosFix(SOS_FIX_FRESH_MILLIS, &lat, &lon);
+        has = gps != NULL && gps->isGpsOn() && gps->isValid() && sosFix(SOS_FIX_FRESH_MILLIS, &lat, &lon);
       }
       sosText(has, lat, lon, pct, text, sizeof(text));
     }
@@ -2408,8 +2414,10 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
       sprintf(reply, "> sent: %s", text);
       // An alarm without a position waits up to 10 minutes for a fix and then sends once more,
       // with it (L22-C10c); an all-clear or an alarm with a position ends that wait.
-      if (!clear && strstr(text, "no GPS") != NULL && sensors.getLocationProvider() != NULL) {
-        if (_sos_fix.start((uint32_t)uptime.getMillis(), !_prefs.gps_enabled)) {
+      // The GPS itself is asked whether it is on: some boards switch it without the setting.
+      LocationProvider* gps = sensors.getLocationProvider();
+      if (!clear && strstr(text, "no GPS") != NULL && gps != NULL) {
+        if (_sos_fix.start((uint32_t)uptime.getMillis(), !gps->isGpsOn())) {
           sensors.setSettingValue("gps", "1");   // for this wait only, not saved
         }
       } else if (_sos_fix.waiting()) {
