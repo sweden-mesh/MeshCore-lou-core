@@ -948,7 +948,7 @@ void MyMesh::autoScopeLoop() {
       dropAutoScope();
     }
   }
-  if (autoscope_save_due && (autoscope_saved_at == 0 || millisHasNowPassed(autoscope_saved_at + AUTOSCOPE_SAVE_MILLIS))) {
+  if (regionSaveNow(autoscope_save_due, autoscope_saved_at, _ms->getMillis(), AUTOSCOPE_SAVE_MILLIS)) {
     savePrefs();
     autoscope_save_due = false;
     autoscope_saved_at = _ms->getMillis();
@@ -1443,7 +1443,7 @@ void MyMesh::handleCmdFrame(size_t len) {
       if (!echo) {
         sensors.node_lat = ((double)lat) / 1000000.0;
         sensors.node_lon = ((double)lon) / 1000000.0;
-        ownPlaceSet(lat, lon, &_prefs.lou_own_place, &_prefs.node_lat, &_prefs.node_lon);
+        ownPlaceSet(lat, lon, &_prefs.lou_own_place, &_prefs.node_lat, &_prefs.node_lon, &_told_lat, &_told_lon);
       }
       savePrefs();
       writeOKFrame();

@@ -35,6 +35,12 @@ static inline bool regionSaveKeepsName(uint8_t setting, uint8_t defs_auto) {
 // A region learned or dropped: is a (lazy) write due? Only when the file is to hold it.
 static inline bool regionSaveDueOnChange(uint8_t setting) { return setting != 0; }
 
+// Is a due write made now? [saved_at] is when the last one was, 0 for never since the start; at most one
+// each [every] ms. Counted from the last write, so that one made more than 24.8 days ago holds nothing up.
+static inline bool regionSaveNow(bool due, uint32_t saved_at, uint32_t now, uint32_t every) {
+  return due && (saved_at == 0 || (uint32_t)(now - saved_at) > every);
+}
+
 // Just after the settings were read: is a write due? When the file held a learned region it is no
 // longer to hold, so that it is read this once and not at every start.
 static inline bool regionSaveDueAtStart(uint8_t setting, uint8_t defs_auto, bool named) {

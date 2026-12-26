@@ -72,6 +72,31 @@ TEST(RegionSave, LearningWritesLazilyOnlyWhenOn) {
   EXPECT_TRUE(regionSaveDueOnChange(1));
 }
 
+// A region that changes every minute for a day, over the counter's wrap: one write each 10 minutes.
+TEST(RegionSave, AChangingRegionIsWrittenAtMostEveryTenMinutes) {
+  const uint32_t every = 600000;
+  uint32_t saved_at = 0, now = 0xFFFFFFFFu - 6 * 3600000u, last = 0;
+  bool due = false;
+  int writes = 0;
+  for (int s = 0; s < 24 * 3600; s++, now += 1000) {
+    if (s % 60 == 0) due = regionSaveDueOnChange(1);
+    if (!regionSaveNow(due, saved_at, now, every)) continue;
+    if (writes++) EXPECT_GT((uint32_t)(now - last), every);
+    due = false;
+    saved_at = last = now;
+  }
+  EXPECT_GE(writes, 130);
+  EXPECT_LE(writes, 144);
+}
+
+TEST(RegionSave, AWriteIsMadeOnlyWhenDueAndHoweverLongAgoTheLastOneWas) {
+  EXPECT_FALSE(regionSaveNow(false, 0, 5000, 600000));
+  EXPECT_TRUE(regionSaveNow(true, 0, 5000, 600000)) << "the first since the start";
+  EXPECT_FALSE(regionSaveNow(true, 5000, 605000, 600000));
+  EXPECT_TRUE(regionSaveNow(true, 5000, 605001, 600000));
+  for (uint32_t days : {1u, 25u, 30u, 49u}) EXPECT_TRUE(regionSaveNow(true, 5000, 5000 + days * 86400000u, 600000)) << days;
+}
+
 // a file from lou-22 holds a learned region: read once, then written without it
 TEST(RegionSave, AnOldFilesLearnedRegionIsReadOnce) {
   EXPECT_TRUE(regionSaveDueAtStart(0, REGION_SAVE_LEARNED, true));

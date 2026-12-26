@@ -19,8 +19,12 @@ static inline bool placeIsEcho(long lat_e6, long lon_e6, bool gps_on, double now
   return off_lat > -2 && off_lat < 2 && off_lon > -2 && off_lon < 2;
 }
 
-// The owner has set a place: it is saved as theirs. 0, 0 is how an app takes the place away.
-static inline void ownPlaceSet(long lat_e6, long lon_e6, uint8_t* own, double* saved_lat, double* saved_lon) {
+// The owner has set a place: it is saved as theirs, and it is what the app knows from now on. 0, 0 is how
+// an app takes the place away.
+static inline void ownPlaceSet(long lat_e6, long lon_e6, uint8_t* own, double* saved_lat, double* saved_lon,
+                               int32_t* told_lat_e6, int32_t* told_lon_e6) {
+  *told_lat_e6 = (int32_t)lat_e6;
+  *told_lon_e6 = (int32_t)lon_e6;
   *own = (lat_e6 != 0 || lon_e6 != 0) ? 1 : 0;
   *saved_lat = lat_e6 / 1E6;
   *saved_lon = lon_e6 / 1E6;

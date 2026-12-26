@@ -130,9 +130,9 @@ TEST(PositionCos, WithinAFewTenthsOfAPerCentOfCosAtEveryWholeDegree) {
 struct Saved {
   uint8_t own = 0;
   double lat = 57.5, lon = 14.5;
-  long told_lat = 0, told_lon = 0;
+  int32_t told_lat = 0, told_lon = 0;
   void set(long la, long lo, bool gps_on, double now_lat, double now_lon) {
-    if (!placeIsEcho(la, lo, gps_on, now_lat, now_lon, told_lat, told_lon)) ownPlaceSet(la, lo, &own, &lat, &lon);
+    if (!placeIsEcho(la, lo, gps_on, now_lat, now_lon, told_lat, told_lon)) ownPlaceSet(la, lo, &own, &lat, &lon, &told_lat, &told_lon);
     placeToSave(own, now_lat, now_lon, &lat, &lon);   // savePrefs()
   }
 };
@@ -150,6 +150,25 @@ TEST(OwnPlace, OneTheOwnerSetsIsTheirsAndIsSaved) {
   EXPECT_EQ(1, s.own) << "the equator is a place";
   s.set(57000000, 0, false, 0, 0);
   EXPECT_EQ(1, s.own) << "so is Greenwich";
+}
+
+TEST(OwnPlace, TheOwnerCanGoBackToThePlaceTheRadioFirstTold) {
+  Saved s;
+  s.told_lat = 57500000; s.told_lon = 14500000;
+  s.set(58000000, 15000000, true, 59.3, 18.1);
+  s.set(57500000, 14500000, true, 59.3, 18.1);
+  EXPECT_EQ(57.5, s.lat);
+  EXPECT_EQ(14.5, s.lon);
+  s.set(58000000, 14500000, true, 59.3, 18.1);   // only north, and back
+  s.set(57500000, 14500000, true, 59.3, 18.1);
+  EXPECT_EQ(57.5, s.lat);
+  s.set(57500000, 15000000, true, 59.3, 18.1);   // only east, and back
+  s.set(57500000, 14500000, true, 59.3, 18.1);
+  EXPECT_EQ(14.5, s.lon);
+  s.set(0, 0, true, 59.3, 18.1);
+  s.set(57500000, 14500000, true, 59.3, 18.1);
+  EXPECT_EQ(1, s.own) << "taken away and set again";
+  EXPECT_EQ(57.5, s.lat);
 }
 
 TEST(OwnPlace, NoughtTakesItAwayAlsoWhenTheRadioToldNought) {

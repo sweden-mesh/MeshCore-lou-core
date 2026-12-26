@@ -198,6 +198,20 @@ TEST_F(SleepingGps, APeriodOfNoughtWakesItForGood) {
   EXPECT_EQ(HIGH, g_pin[POWER]) << "always on";
 }
 
+// startOnce with a period: the driver sleeps after the fix, a few seconds before the run is over.
+TEST_F(SleepingGps, APeriodOfNoughtDoesNotKeepASingleFixRunning) {
+  gps.setGpsOn(false);
+  gps.setGpsPeriod(1800);
+  ASSERT_TRUE(gps.startOnce());
+  for (int i = 0; i < 300 && g_pin[POWER] == HIGH; i++) tick(true);
+  ASSERT_EQ(LOW, g_pin[POWER]);
+  ASSERT_TRUE(gps.isGpsOn()) << "asleep, and the run not yet over";
+  gps.setGpsPeriod(0);
+  for (int i = 0; i < 600; i++) tick(true);
+  EXPECT_EQ(LOW, g_pin[POWER]);
+  EXPECT_FALSE(gps.isGpsOn());
+}
+
 TEST_F(SleepingGps, APeriodOfNoughtLeavesOneThatIsOffOff) {
   gps.setGpsOn(false);
   gps.setGpsPeriod(0);
