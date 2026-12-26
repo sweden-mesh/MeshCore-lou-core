@@ -141,6 +141,35 @@ TEST(SosHeard, RepeatsAcrossTheMillisWrap) {
   EXPECT_TRUE(a.due(0xFFFFF000UL + SOS_HEARD_REPEAT_MILLIS));
 }
 
+// The position is the GPS's own fix, and only a fresh one (lou-24).
+TEST(SosFixPosition, AFixUpToTheAgeAskedForAndNoOlder) {
+  double lat = 0, lon = 0;
+  EXPECT_TRUE(sosFixPosition(true, 57781234, -14160001, 60000, 60000, &lat, &lon));
+  EXPECT_NEAR(57.781234, lat, 1e-9);
+  EXPECT_NEAR(-14.160001, lon, 1e-9);
+  EXPECT_TRUE(sosFixPosition(true, 1000000, 1000000, 0, 0, &lat, &lon));
+}
+
+TEST(SosFixPosition, NoFixAnOldOneOrAnImpossibleOneLeavesThePositionAlone) {
+  double lat = 7, lon = 8;
+  EXPECT_FALSE(sosFixPosition(false, 57781234, 14160001, 0, 60000, &lat, &lon));
+  EXPECT_FALSE(sosFixPosition(true, 57781234, 14160001, 60001, 60000, &lat, &lon));
+  EXPECT_FALSE(sosFixPosition(true, 0, 0, 0, 60000, &lat, &lon));
+  EXPECT_FALSE(sosFixPosition(true, 91000000, 14160001, 0, 60000, &lat, &lon));
+  EXPECT_EQ(7, lat);
+  EXPECT_EQ(8, lon);
+}
+
+TEST(SosFixPosition, AFixFromBeforeTheAlarmIsNotTheFollowUps) {
+  SosFixWait w;
+  w.start(0xFFFFFF00UL, true);
+  double lat, lon;
+  uint32_t now = 0x00000100UL;   // 512 ms later, across the wrap
+  EXPECT_EQ(512u, w.waited(now));
+  EXPECT_FALSE(sosFixPosition(true, 57781234, 14160001, 513, w.waited(now), &lat, &lon));
+  EXPECT_TRUE(sosFixPosition(true, 57781234, 14160001, 512, w.waited(now), &lat, &lon));
+}
+
 // A second alarm when a fix arrives (L22-C10c).
 TEST(SosFixWait, SendsOnceWhenAFixComesInTime) {
   SosFixWait w;

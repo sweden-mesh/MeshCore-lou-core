@@ -2393,11 +2393,7 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
         has = true;
       } else {
         LocationProvider* gps = sensors.getLocationProvider();
-        if (_prefs.gps_enabled && gps != NULL && gps->isValid()) {
-          lat = sensors.node_lat;
-          lon = sensors.node_lon;
-          has = true;
-        }
+        has = _prefs.gps_enabled && gps != NULL && gps->isValid() && sosFix(SOS_FIX_FRESH_MILLIS, &lat, &lon);
       }
       sosText(has, lat, lon, pct, text, sizeof(text));
     }
@@ -2415,7 +2411,7 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
       if (!clear && strstr(text, "no GPS") != NULL && sensors.getLocationProvider() != NULL) {
         bool was_off = !_prefs.gps_enabled;
         if (was_off) sensors.setSettingValue("gps", "1");   // for this wait only, not saved
-        _sos_fix.start(now, was_off);
+        _sos_fix.start(millis(), was_off);
       }
     }
     return true;
@@ -3177,15 +3173,24 @@ void MyMesh::loop() {
 
 // lou: the second alarm, once a fix has come (helpers/SosMessage.h, L22-C10c).
 void MyMesh::sosFixLoop() {
-  LocationProvider* gps = sensors.getLocationProvider();
-  bool fix = gps != NULL && gps->isValid() && sosPositionOk(sensors.node_lat, sensors.node_lon);
-  SosFixStep step = _sos_fix.check(millis(), fix);
+  uint32_t now = millis();
+  double lat = 0, lon = 0;
+  bool fix = sosFix(_sos_fix.waited(now), &lat, &lon);   // one found since the alarm, not one from before it
+  SosFixStep step = _sos_fix.check(now, fix);
   if (step == SOS_FIX_SEND) {
     char text[SOS_TEXT_MAX];
-    sosText(true, sensors.node_lat, sensors.node_lon, sosBattery(), text, sizeof(text));
+    sosText(true, lat, lon, sosBattery(), text, sizeof(text));
     sendOnSosChannel(text);
   }
   if (step != SOS_FIX_NOTHING) sosFixEnd();
+}
+
+// The GPS's own last fix, no older than max_age (ms).
+bool MyMesh::sosFix(uint32_t max_age, double* lat, double* lon) {
+  LocationProvider* gps = sensors.getLocationProvider();
+  if (gps == NULL) return false;
+  const LocationProvider::LastFix f = gps->getLastFix();
+  return sosFixPosition(f.valid, f.latitude, f.longitude, (uint32_t)(millis() - f.acquiredAt), max_age, lat, lon);
 }
 
 int MyMesh::sosBattery() {
