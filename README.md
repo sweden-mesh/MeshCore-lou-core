@@ -19,9 +19,8 @@ mesh, auto-scope and upkeep. It is kept by sweden-mesh and is not the official M
   `<board>-<mcu>-v<MeshCore version>-lou-<nn>-<features>-<hash>`.
 - **Updates:** none over the air. A node is updated by flashing a newer file by cable, or over
   Bluetooth on nRF52.
-- **Releases:** in [this repository's releases](https://github.com/sweden-mesh/MeshCore-lou-core/releases), none yet.
-  Every release up to lou-23 is in the old repository, [MeshCore-lou](https://github.com/sweden-mesh/MeshCore-lou/releases), and new releases are published there until the first release from the new
-  repositories, which waits for the operator's go.
+- **Releases:** in [this repository's releases](https://github.com/sweden-mesh/MeshCore-lou-core/releases), from lou-24 on.
+  Those up to lou-22, and lou-23's test versions, are in the old repository, [MeshCore-lou](https://github.com/sweden-mesh/MeshCore-lou/releases).
 - **Docs for this base only:** [companion.md](docs/companion.md),
   [companion-lou.md](docs/companion-lou.md), [companion-power.md](docs/companion-power.md) and
   [rx-power-saving.md](docs/rx-power-saving.md). Everything else is in lou-lib.
