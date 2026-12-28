@@ -39,6 +39,7 @@ platformio.local.ini
 /test/test_ota_verify/
 /test/test_staged_file/
 /test/test_flash_journal/
+/test/test_old_key_copy/
 /test/test_upkeep/
 /test/test_wifi_ssid_twin/
 /test/stubs/

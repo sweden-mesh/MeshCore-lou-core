@@ -251,8 +251,30 @@ bool DataStore::formatFileSystem() {
 #endif
 }
 
+#if defined(NRF52_PLATFORM) && defined(EXTRAFS)
+  #include "flash/flash_nrf5x.h"
+  #include "helpers/OldKeyCopy.h"
+
+// lou: the second file system once held the key (migrateToSecondaryFS above). What is left of it goes, through
+// the core's own page cache, which both file systems use.
+static void wipeOldKeyCopies(mesh::LocalIdentity& identity) {
+  static const uint32_t EXTRA_AT = 0xD4000, EXTRA_SIZE = 0x19000;   // ExtraFS in main.cpp
+  static const uint8_t zeros[PRV_KEY_SIZE] = {0};
+  uint8_t key[PRV_KEY_SIZE];
+  if (identity.writeTo(key, sizeof(key)) != sizeof(key)) return;
+  int n = wipeKeyCopies((const uint8_t*)EXTRA_AT, EXTRA_SIZE, key, sizeof(key),
+                        [](size_t at, size_t len) { flash_nrf5x_write(EXTRA_AT + at, zeros, len); });
+  if (n) flash_nrf5x_flush();
+}
+#endif
+
 bool DataStore::loadMainIdentity(mesh::LocalIdentity &identity) {
-  return identity_store.load("_main", identity);
+  if (!identity_store.load("_main", identity)) return false;
+#if defined(NRF52_PLATFORM) && defined(EXTRAFS)
+  // A file still there (its removal failed) is copied back at the next start: it stays whole.
+  if (_fsExtra && !_fsExtra->exists("/_main.id")) wipeOldKeyCopies(identity);
+#endif
+  return true;
 }
 
 bool DataStore::saveMainIdentity(const mesh::LocalIdentity &identity) {
