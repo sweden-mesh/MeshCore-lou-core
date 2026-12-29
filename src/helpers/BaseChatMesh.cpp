@@ -28,7 +28,9 @@ mesh::Packet* BaseChatMesh::createSelfAdvert(const char* name) {
     app_data_len = builder.encodeTo(app_data);
   }
 
-  return createAdvert(self_id, app_data, app_data_len);
+  mesh::Packet* advert = createAdvert(self_id, app_data, app_data_len);
+  if (advert) onSelfAdvert(advert);   // lou
+  return advert;
 }
 
 mesh::Packet* BaseChatMesh::createSelfAdvert(const char* name, double lat, double lon) {
@@ -40,7 +42,9 @@ mesh::Packet* BaseChatMesh::createSelfAdvert(const char* name, double lat, doubl
     app_data_len = builder.encodeTo(app_data);
   }
 
-  return createAdvert(self_id, app_data, app_data_len);
+  mesh::Packet* advert = createAdvert(self_id, app_data, app_data_len);
+  if (advert) onSelfAdvert(advert);   // lou
+  return advert;
 }
 
 void BaseChatMesh::sendAckTo(const ContactInfo& dest, const uint8_t* ack_hash, uint8_t ack_len) {

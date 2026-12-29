@@ -313,7 +313,7 @@ private:
   void saveWaitingContacts();   // lou: before the list in memory is gone
   void saveContactTimesSoon();  // lou
   void forgetContacts();        // lou: the file was erased
-  void keepAdvertTime(const mesh::Packet* advert);   // lou
+  void onSelfAdvert(const mesh::Packet* advert) override;   // lou
   void forgetChannels();        // lou
 
   DataStore* _store;

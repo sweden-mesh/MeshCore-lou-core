@@ -1484,7 +1484,6 @@ void MyMesh::handleCmdFrame(size_t len) {
       pkt = createSelfAdvert(_prefs.node_name, sensors.node_lat, sensors.node_lon);
     }
     if (pkt) {
-      keepAdvertTime(pkt);   // lou: before it is sent
       if (len >= 2 && cmd_frame[1] == 1) { // optional param (1 = flood, 0 = zero hop)
         unsigned long delay_millis = 0;
         TransportKey default_scope;
@@ -1569,7 +1568,6 @@ void MyMesh::handleCmdFrame(size_t len) {
         pkt = createSelfAdvert(_prefs.node_name, sensors.node_lat, sensors.node_lon);
       }
       if (pkt) {
-        keepAdvertTime(pkt);   // lou: whoever gets it takes no earlier advert afterwards
         pkt->header |= ROUTE_TYPE_FLOOD; // would normally be sent in this mode
 
         out_frame[0] = RESP_CODE_EXPORT_CONTACT;
@@ -2297,7 +2295,7 @@ void MyMesh::forgetContacts() {
 }
 
 // lou: else the clock can start behind it after a loss of power, and others leave out the next adverts (helpers/OwnAdvertTime.h).
-void MyMesh::keepAdvertTime(const mesh::Packet* advert) {
+void MyMesh::onSelfAdvert(const mesh::Packet* advert) {
   uint32_t stamp;
   memcpy(&stamp, &advert->payload[PUB_KEY_SIZE], 4);
   _store->saveAdvertTime(stamp);
@@ -3056,9 +3054,11 @@ void MyMesh::checkCLIRescueCmd() {
       Serial.print("  "); Serial.print(reply_buf); Serial.println();
     } else if (strcmp(cli_command, "rebuild") == 0) {
       secondCopyKeepThroughFormat();   // lou: the same key is saved again below
+      const uint32_t own_advert = _store->loadAdvertTime();   // lou
       bool success = _store->formatFileSystem();
       if (success) {
         _store->saveMainIdentity(self_id);
+        if (own_advert) _store->saveAdvertTime(own_advert);
         savePrefs();
         saveContacts();
         saveChannels();

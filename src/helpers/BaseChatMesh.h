@@ -164,6 +164,8 @@ public:
   mesh::Packet* createSelfAdvert(const char* name, double lat, double lon);
   // lou: the position an advert may carry; a companion rounds it here (helpers/PositionRounding.h)
   virtual void advertPosition(double& lat, double& lon) { }
+  // lou: every advert of our own, from the app, a screen or a button, before it is sent or given out
+  virtual void onSelfAdvert(const mesh::Packet* advert) { }
   int  sendMessage(const ContactInfo& recipient, uint32_t timestamp, uint8_t attempt, const char* text, uint32_t& expected_ack, uint32_t& est_timeout);
   int  sendCommandData(const ContactInfo& recipient, uint32_t timestamp, uint8_t attempt, uint8_t txt_type, const char* text, uint32_t& est_timeout);
   bool sendGroupMessage(uint32_t timestamp, mesh::GroupChannel& channel, const char* sender_name, const char* text, int text_len);

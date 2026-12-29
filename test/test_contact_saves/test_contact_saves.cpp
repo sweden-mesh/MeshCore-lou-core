@@ -111,6 +111,13 @@ public:
     return true;
   }
 
+  std::vector<uint32_t> own;
+  void onSelfAdvert(const mesh::Packet* advert) override {
+    uint32_t t;
+    memcpy(&t, &advert->payload[PUB_KEY_SIZE], 4);
+    own.push_back(t);
+  }
+
   using BaseChatMesh::resetChannels;
   using BaseChatMesh::bootstrapRTCfromContacts;
   using BaseChatMesh::forgetSharedSecrets;
@@ -702,15 +709,28 @@ TEST(CompanionSource, ChannelsThatWereNotSavedAreTriedAgain) {
   EXPECT_TRUE(inOrder(part(src, "strcmp(cli_command, \"erase\")", "} else {"), {"if (success) {", "\n        forgetChannels();"}));
 }
 
-TEST(CompanionSource, TheTimeOfAnOwnAdvertIsSavedBeforeItIsSent) {
+TEST(OwnAdvert, IsToldBeforeAnybodyGetsIt) {
+  Fixture f;
+  f.rtc.now = T;
+  f.rtc.stands = true;
+  EXPECT_EQ(nullptr, f.chat.createSelfAdvert("me")) << "no packet free";
+  EXPECT_TRUE(f.chat.own.empty());
+  f.mgr.room = true;
+  ASSERT_NE(nullptr, f.chat.createSelfAdvert("me"));
+  f.rtc.now = T + 5;
+  ASSERT_NE(nullptr, f.chat.createSelfAdvert("me", 57.9, 14.07));
+  EXPECT_EQ((std::vector<uint32_t>{T, T + 5}), f.chat.own);
+  EXPECT_EQ(0, f.mgr.sent);
+}
+
+TEST(CompanionSource, TheTimeOfAnOwnAdvertIsKept) {
   const std::string src = sourceOf(MESH);
-  EXPECT_TRUE(inOrder(part(src, "cmd_frame[0] == CMD_SEND_SELF_ADVERT", "} else if (cmd_frame[0]"), {"\n      keepAdvertTime(pkt);", "sendFloodScoped(", "sendZeroHop("}));
-  EXPECT_TRUE(inOrder(part(src, "cmd_frame[0] == CMD_EXPORT_CONTACT", "lookupContactByPubKey("), {"\n        keepAdvertTime(pkt);", "writeFrame("}));
-  EXPECT_TRUE(inOrder(part(src, "void MyMesh::keepAdvertTime("), {"memcpy(&stamp, &advert->payload[PUB_KEY_SIZE], 4);", "\n  _store->saveAdvertTime(stamp);"}));
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::onSelfAdvert("), {"memcpy(&stamp, &advert->payload[PUB_KEY_SIZE], 4);", "\n  _store->saveAdvertTime(stamp);"}));
+  EXPECT_NE(std::string::npos, sourceOf("examples/companion_radio/MyMesh.h").find("void onSelfAdvert(const mesh::Packet* advert) override;"));
+  EXPECT_EQ(std::string::npos, src.find("createAdvert(")) << "an advert made past createSelfAdvert() is not kept";
   EXPECT_TRUE(inOrder(part(src, "void MyMesh::begin("), {"loadContacts(this)", "\n  bootstrapRTCfromContacts(_store->loadAdvertTime());"}));
-  int made = 0;
-  for (size_t at = src.find("= createSelfAdvert("); at != std::string::npos; at = src.find("= createSelfAdvert(", at + 1)) made++;
-  EXPECT_EQ(4, made) << "a new place that makes an own advert keeps its time too";
+  EXPECT_TRUE(inOrder(part(src, "strcmp(cli_command, \"rebuild\")", "} else {"),
+                      {"own_advert = _store->loadAdvertTime();", "formatFileSystem()", "saveMainIdentity(self_id)", "\n        if (own_advert) _store->saveAdvertTime(own_advert);"}));
 }
 
 TEST(CompanionSource, ErasedChannelsAreForgotten) {
