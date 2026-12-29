@@ -5,6 +5,7 @@
 #include <WiFi.h>
 #endif
 #include <Mesh.h>
+#include "helpers/SecondCopyHooks.h"
 
 #define CMD_APP_START                 1
 #define CMD_SEND_TXT_MSG              2
@@ -1123,6 +1124,7 @@ void MyMesh::begin() {
   _store->loadPrefs(_prefs);
   LOU_BEGIN_MARK("prefs");
   keepPrefsInTwoCopies();
+  secondCopyFollow();   // lou: the settings may have been replaced since the key was loaded
   LOU_BEGIN_MARK("prefs copies");
   autoscope_save_due = regionSaveDueAtStart(_prefs.lou_region_save, _prefs.default_scope_auto, _prefs.default_scope_name[0] != 0);
   sensors.node_lat = _prefs.node_lat;
@@ -3002,6 +3004,7 @@ void MyMesh::checkCLIRescueCmd() {
       // command was handled, print reply output
       Serial.print("  "); Serial.print(reply_buf); Serial.println();
     } else if (strcmp(cli_command, "rebuild") == 0) {
+      secondCopyKeepThroughFormat();   // lou: the same key is saved again below
       bool success = _store->formatFileSystem();
       if (success) {
         _store->saveMainIdentity(self_id);
