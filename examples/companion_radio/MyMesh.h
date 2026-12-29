@@ -75,6 +75,7 @@
 #include <helpers/LowBattery.h>
 #include <helpers/LouCompanion.h>
 #include <helpers/WaitingMessages.h>
+#include <helpers/ContactSaves.h>
 #include <helpers/TwoCopies.h>
 #include <helpers/BlockList.h>
 #include <helpers/OwnPlace.h>
@@ -216,12 +217,14 @@ protected:
 
   void logRxRaw(float snr, float rssi, const uint8_t raw[], int len) override;
   void logRx(mesh::Packet* packet, int len, float score) override;
+  void logTx(mesh::Packet* packet, int len) override;
   bool isAutoAddEnabled() const override;
   bool shouldAutoAddContactType(uint8_t type) const override;
   bool shouldOverwriteWhenFull() const override;
   uint8_t getAutoAddMaxHops() const override;
   void onContactsFull() override;
   void onContactOverwrite(const uint8_t* pub_key) override;
+  void onAdvertRecv(mesh::Packet* packet, const mesh::Identity& id, uint32_t timestamp, const uint8_t* app_data, size_t app_data_len) override;
   bool onContactPathRecv(ContactInfo& from, uint8_t* in_path, uint8_t in_path_len, uint8_t* out_path, uint8_t out_path_len, uint8_t extra_type, uint8_t* extra, uint8_t extra_len) override;
   void onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path_len, const uint8_t* path) override;
   void onContactPathUpdated(const ContactInfo &contact) override;
@@ -293,6 +296,8 @@ private:
     return _store->getBlobByKey(key, key_len, dest_buf);
   }
   bool putBlobByKey(const uint8_t key[], int key_len, const uint8_t src_buf[], int len) override {
+    static uint8_t kept[MAX_TRANS_UNIT];   // lou: the write below is where the stack is deepest
+    if (advertKeptIsGood(kept, getBlobByKey(key, key_len, kept), src_buf, len)) return true;
     return _store->putBlobByKey(key, key_len, src_buf, len);
   }
 
@@ -304,6 +309,9 @@ private:
   // helpers, short-cuts
   void saveChannels() { _store->saveChannels(this); }
   void saveContacts();
+  void saveWaitingContacts();   // lou: before the list in memory is gone
+  void saveContactTimesSoon();  // lou
+  void forgetContacts();        // lou: the file was erased
 
   DataStore* _store;
   NodePrefs _prefs;
@@ -327,6 +335,7 @@ private:
   uint8_t *sign_data;
   uint32_t sign_data_len;
   unsigned long dirty_contacts_expiry;
+  ContactSaves _contact_saves;   // lou: what else of the list waits (helpers/ContactSaves.h)
   // auto-scope learning (docs/auto_scope.md). Seconds are monoSecs(): counted from boot, never set.
   unsigned long autoscope_ask_at;     // millis of the one request after boot, 0 = done
   unsigned long autoscope_asked_at;   // millis of the last request, 0 = never ('<auto>' asks at most once a minute)

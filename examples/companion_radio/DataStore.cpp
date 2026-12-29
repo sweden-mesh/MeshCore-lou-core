@@ -392,7 +392,7 @@ File file = openRead(_getContactsChannelsFS(), "/contacts3");
     }
 }
 
-void DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c)) {
+bool DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c)) {
   const auto write = [&](File& file) -> bool {   // lou: false when it could not write them all
     uint32_t idx = 0;
     ContactInfo c;
@@ -428,13 +428,13 @@ void DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactIn
     ContactInfo c;
     for (uint32_t i = 0; host->getContactForSave(i, c); i++) if (!filter || filter(c)) bytes += 152;
   }
-  keepOldWrite(*_getContactsChannelsFS(), "/contacts3", FILE_O_WRITE, roomBeside(_getContactsChannelsFS(), bytes), write);
+  return keepOldWrite(*_getContactsChannelsFS(), "/contacts3", FILE_O_WRITE, roomBeside(_getContactsChannelsFS(), bytes), write);
 #else
   File file = openWrite(_getContactsChannelsFS(), "/contacts3");
-  if (file) {
-    write(file);
-    file.close();
-  }
+  if (!file) return false;
+  const bool ok = write(file);
+  file.close();
+  return ok;
 #endif
 }
 

@@ -1,0 +1,594 @@
+// When an advert is worth a write (helpers/ContactSaves.h), on the real BaseChatMesh::onAdvertRecv.
+#include <gtest/gtest.h>
+#include <cstring>
+#include <string>
+#include <vector>
+
+#include "Dispatcher.cpp"
+#include "Mesh.cpp"
+#include "helpers/AdvertDataHelpers.cpp"
+#include "helpers/BaseChatMesh.cpp"
+#include "helpers/ContactSaves.h"
+
+void StrHelper::strncpy(char* dest, const char* src, size_t buf_sz) {
+  if (buf_sz == 0) return;
+  std::strncpy(dest, src, buf_sz - 1);
+  dest[buf_sz - 1] = 0;
+}
+
+namespace mesh {
+Identity::Identity() { memset(pub_key, 0, sizeof(pub_key)); }
+bool Identity::verify(const uint8_t*, const uint8_t*, int) const { return true; }
+LocalIdentity::LocalIdentity() : Identity() { memset(prv_key, 0, sizeof(prv_key)); }
+void LocalIdentity::sign(uint8_t* sig, const uint8_t*, int) const { memset(sig, 0, SIGNATURE_SIZE); }
+void LocalIdentity::calcSharedSecret(uint8_t* secret, const uint8_t*) const { memset(secret, 0, PUB_KEY_SIZE); }
+}  // namespace mesh
+
+namespace {
+
+class DummyRadio : public mesh::Radio {
+public:
+  int recvRaw(uint8_t*, int) override { return 0; }
+  uint32_t getEstAirtimeFor(int) override { return 10; }
+  float packetScore(float, int) override { return 1.0f; }
+  bool startSendRaw(const uint8_t*, int) override { return true; }
+  bool isSendComplete() override { return true; }
+  void onSendFinished() override {}
+  bool isInRecvMode() const override { return true; }
+};
+
+class DummyMillis : public mesh::MillisecondClock {
+public:
+  unsigned long getMillis() override { return 1000; }
+};
+
+class DummyRNG : public mesh::RNG {
+public:
+  void random(uint8_t* dest, size_t len) override { memset(dest, 0x42, len); }
+};
+
+class DummyRTC : public mesh::RTCClock {
+public:
+  uint32_t now = 1800000000;
+  bool stands = false;
+  uint32_t getCurrentTime() override { return stands ? now : now++; }   // each stamp is a new one
+  void setCurrentTime(uint32_t time) override { now = time; }
+};
+
+class DummyPackets : public mesh::PacketManager {
+public:
+  mesh::Packet* allocNew() override { return nullptr; }
+  void free(mesh::Packet*) override {}
+  void queueOutbound(mesh::Packet*, uint8_t, uint32_t) override {}
+  mesh::Packet* getNextOutbound(uint32_t) override { return nullptr; }
+  int getOutboundCount(uint32_t) const override { return 0; }
+  int getOutboundTotal() const override { return 0; }
+  int getFreeCount() const override { return 16; }
+  mesh::Packet* getOutboundByIdx(int) override { return nullptr; }
+  mesh::Packet* removeOutboundByIdx(int) override { return nullptr; }
+  void queueInbound(mesh::Packet*, uint32_t) override {}
+  mesh::Packet* getNextInbound(uint32_t) override { return nullptr; }
+};
+
+class DummyTables : public mesh::MeshTables {
+public:
+  bool wasSeen(const mesh::Packet*) override { return false; }
+  void markSeen(const mesh::Packet*) override {}
+  void clear(const mesh::Packet*) override {}
+};
+
+enum Outcome { DROPPED, SOON, TIMES };
+
+// Asks where the companion asks; that MyMesh does so is checked in its source, further down.
+class Companion : public BaseChatMesh {
+public:
+  ContactSaves saves;
+  Outcome outcome = DROPPED;
+  int kept_writes = 0;
+  std::vector<uint8_t> kept;
+
+  Companion(mesh::Radio& radio, mesh::MillisecondClock& ms, mesh::RNG& rng, mesh::RTCClock& rtc,
+            mesh::PacketManager& mgr, mesh::MeshTables& tables)
+      : BaseChatMesh(radio, ms, rng, rtc, mgr, tables) {}
+
+  void onAdvertRecv(mesh::Packet* packet, const mesh::Identity& id, uint32_t timestamp, const uint8_t* data, size_t len) override {
+    saves.advertComes(lookupContactByPubKey(id.pub_key, PUB_KEY_SIZE));
+    outcome = DROPPED;
+    BaseChatMesh::onAdvertRecv(packet, id, timestamp, data, len);
+  }
+  void onDiscoveredContact(ContactInfo& contact, bool is_new, uint8_t, const uint8_t*) override {
+    if (!is_new) outcome = saves.advertIsNews(contact, 1000) ? SOON : TIMES;
+  }
+  bool putBlobByKey(const uint8_t*, int, const uint8_t src[], int len) override {
+    if (advertKeptIsGood(kept.data(), (int)kept.size(), src, len)) return true;
+    kept.assign(src, src + len);
+    kept_writes++;
+    return true;
+  }
+
+  using BaseChatMesh::bootstrapRTCfromContacts;
+  ContactInfo* processAck(const uint8_t*) override { return nullptr; }
+  void onContactPathUpdated(const ContactInfo&) override {}
+  void onMessageRecv(const ContactInfo&, mesh::Packet*, uint32_t, const char*) override {}
+  void onCommandDataRecv(const ContactInfo&, mesh::Packet*, uint32_t, const char*) override {}
+  void onCLICommandRecv(const ContactInfo&, mesh::Packet*, uint32_t, const char*, char*) override {}
+  void onSignedMessageRecv(const ContactInfo&, mesh::Packet*, uint32_t, const uint8_t*, const char*) override {}
+  void onChannelMessageRecv(const mesh::GroupChannel&, mesh::Packet*, uint32_t, const char*) override {}
+  uint8_t onContactRequest(const ContactInfo&, uint32_t, const uint8_t*, uint8_t, uint8_t*) override { return 0; }
+  void onContactResponse(const ContactInfo&, const uint8_t*, uint8_t) override {}
+  uint32_t calcFloodTimeoutMillisFor(uint32_t) const override { return 1000; }
+  uint32_t calcDirectTimeoutMillisFor(uint32_t, uint8_t) const override { return 1000; }
+  void onSendTimeout() override {}
+};
+
+struct Advert {
+  uint8_t type = ADV_TYPE_REPEATER;
+  std::string name = "SE-JKG-Habo";
+  bool place = true;
+  double lat = 57.9, lon = 14.07;
+  uint8_t hops = 0;
+};
+
+struct Fixture {
+  DummyRadio radio;
+  DummyMillis ms;
+  DummyRNG rng;
+  DummyRTC rtc;
+  DummyPackets mgr;
+  DummyTables tables;
+  Companion chat{radio, ms, rng, rtc, mgr, tables};
+
+  Outcome hear(uint32_t time, const Advert& a = Advert(), uint8_t key = 0x31) {
+    mesh::Packet pkt;
+    pkt.header = ROUTE_TYPE_FLOOD | (PAYLOAD_TYPE_ADVERT << PH_TYPE_SHIFT);
+    pkt.setPathHashSizeAndCount(3, a.hops);
+    memset(pkt.path, 0xA0 + a.hops, sizeof(pkt.path));
+    memset(pkt.payload, key, PUB_KEY_SIZE);
+    memcpy(&pkt.payload[PUB_KEY_SIZE], &time, 4);
+    memset(&pkt.payload[PUB_KEY_SIZE + 4], (uint8_t)time, SIGNATURE_SIZE);   // a new time, a new signature
+    const int at = PUB_KEY_SIZE + 4 + SIGNATURE_SIZE;
+    int n;
+    if (a.place) { AdvertDataBuilder b(a.type, a.name.c_str(), a.lat, a.lon); n = b.encodeTo(&pkt.payload[at]); }
+    else { AdvertDataBuilder b(a.type, a.name.c_str()); n = b.encodeTo(&pkt.payload[at]); }
+    pkt.payload_len = at + n;
+    mesh::Identity id;
+    memcpy(id.pub_key, pkt.payload, PUB_KEY_SIZE);
+    chat.onAdvertRecv(&pkt, id, time, &pkt.payload[at], n);
+    return chat.outcome;
+  }
+};
+
+const uint32_t T = 1800000000;
+
+ContactInfo contact() {
+  ContactInfo c;
+  memset((void*)&c, 0, sizeof(c));
+  c.type = ADV_TYPE_CHAT;
+  strcpy(c.name, "Alice");
+  c.flags = 1;
+  c.out_path_len = 2;
+  c.out_path[0] = 7;
+  c.gps_lat = 57900000;
+  c.gps_lon = 14070000;
+  c.last_advert_timestamp = T;
+  c.lastmod = T;
+  return c;
+}
+
+}  // namespace
+
+TEST(OnlyTimes, TheSameAdvertWithANewTimeWaits) {
+  Fixture f;
+  EXPECT_EQ(SOON, f.hear(T)) << "a new contact";
+  EXPECT_EQ(TIMES, f.hear(T + 60));
+  EXPECT_EQ(TIMES, f.hear(T + 120));
+}
+
+TEST(OnlyTimes, WhatTheOwnerChangedIsSavedSoonOnce) {
+  Fixture f;
+  Advert a;
+  uint32_t t = T;
+  f.hear(t, a);
+  a.name = "SE-JKG-Habo-2";
+  EXPECT_EQ(SOON, f.hear(++t, a)) << "name";
+  EXPECT_EQ(TIMES, f.hear(++t, a));
+  a.lat = 57.8;
+  EXPECT_EQ(SOON, f.hear(++t, a)) << "latitude";
+  EXPECT_EQ(TIMES, f.hear(++t, a));
+  a.lon = 14.2;
+  EXPECT_EQ(SOON, f.hear(++t, a)) << "longitude";
+  EXPECT_EQ(TIMES, f.hear(++t, a));
+  a.type = ADV_TYPE_ROOM;
+  EXPECT_EQ(SOON, f.hear(++t, a)) << "type";
+  EXPECT_EQ(TIMES, f.hear(++t, a));
+}
+
+TEST(OnlyTimes, AnOldAdvertPlayedAgainAsksForNothing) {
+  Fixture f;
+  f.hear(T);
+  EXPECT_EQ(DROPPED, f.hear(T));
+  EXPECT_EQ(DROPPED, f.hear(T - 1));
+}
+
+// A power cut takes the times of the last hour back. An advert from that hour is then taken once
+// more, and can bring nothing that is not in the file already.
+TEST(OnlyTimes, AnAdvertFromTheLostHourBringsNothingBack) {
+  Fixture f;
+  Advert a;
+  f.hear(T, a);
+  a.name = "New name";
+  f.hear(T + 10, a);   // saved at once, with its time
+  ContactInfo* c = f.chat.lookupContactByPubKey(std::vector<uint8_t>(PUB_KEY_SIZE, 0x31).data(), PUB_KEY_SIZE);
+  ASSERT_NE(nullptr, c);
+  const ContactInfo saved = *c;
+  f.hear(T + 600, a);
+  *c = saved;
+  EXPECT_EQ(DROPPED, f.hear(T)) << "the one with the old name";
+  EXPECT_EQ(TIMES, f.hear(T + 600, a));
+  EXPECT_STREQ("New name", c->name);
+}
+
+TEST(OnlyTimes, ANameTooLongForTheListIsNotNewEachTime) {
+  Fixture f;
+  Advert a;
+  a.place = false;
+  a.name = std::string(31, 'x');
+  f.hear(T, a);
+  EXPECT_EQ(TIMES, f.hear(T + 1, a));
+}
+
+TEST(OnlyTimes, AContactThatWasOnlyAskedAnonymouslyIsNew) {
+  Fixture f;
+  ContactInfo anon;
+  memset((void*)&anon, 0, sizeof(anon));
+  memset(anon.id.pub_key, 0x31, PUB_KEY_SIZE);
+  anon.type = ADV_TYPE_NONE;
+  ASSERT_TRUE(f.chat.addContact(anon));
+  EXPECT_EQ(SOON, f.hear(T));
+}
+
+TEST(OnlyTimes, EveryKeptFieldCounts) {
+  const ContactInfo a = contact();
+  ContactInfo b = a;
+  b.last_advert_timestamp++;
+  b.lastmod++;
+  EXPECT_TRUE(contactOnlyTimesNew(a, b));
+  b = a; b.type = ADV_TYPE_ROOM;   EXPECT_FALSE(contactOnlyTimesNew(a, b));
+  b = a; b.flags = 0;              EXPECT_FALSE(contactOnlyTimesNew(a, b));
+  b = a; b.name[4] = 'a';          EXPECT_FALSE(contactOnlyTimesNew(a, b));
+  b = a; b.gps_lat++;              EXPECT_FALSE(contactOnlyTimesNew(a, b));
+  b = a; b.gps_lon++;              EXPECT_FALSE(contactOnlyTimesNew(a, b));
+  b = a; b.out_path_len = 1;       EXPECT_FALSE(contactOnlyTimesNew(a, b));
+  b = a; b.out_path[0] = 8;        EXPECT_FALSE(contactOnlyTimesNew(a, b));
+  b = a; b.name[20] = 'z';         EXPECT_TRUE(contactOnlyTimesNew(a, b)) << "what follows the name's end is not the name";
+  ContactInfo none = a;
+  none.type = ADV_TYPE_NONE;
+  b = none;                        EXPECT_FALSE(contactOnlyTimesNew(none, b)) << "not a saved contact";
+}
+
+const uint32_t MINUTE = 60000UL;
+
+TEST(TimesWait, EndsAnHourAfterTheFirstHoweverManyFollow) {
+  for (uint32_t start : {1000UL, 0xFFFFFFFFUL - 1000UL}) {   // also across the ESP32's wrap
+    ContactSaves w;
+    int saves = 0;
+    for (uint32_t s = 0; s < 3600; s++) {
+      w.timesMoved(start + s * 1000);
+      saves += w.saveNow(start + s * 1000, false);
+    }
+    EXPECT_EQ(0, saves);
+    EXPECT_TRUE(w.timesWait());
+    EXPECT_FALSE(w.holdsBack()) << "a real change in that hour gets its 5 s";
+    EXPECT_TRUE(w.saveNow(start + 60 * MINUTE, false));
+    w.saved(true, start + 60 * MINUTE);
+    EXPECT_FALSE(w.waiting());
+    EXPECT_FALSE(w.saveNow(start + 60 * MINUTE + 1, false)) << "once";
+  }
+}
+
+TEST(TimesWait, TheNrf52sEarlyWrapEndsItEarlyNotNever) {
+  ContactSaves w;
+  w.timesMoved(4194304000UL - 1000);   // millis() goes from 4194303999 to 0
+  EXPECT_FALSE(w.saveNow(4194303999UL, false));
+  EXPECT_TRUE(w.saveNow(0, false));
+}
+
+TEST(TimesWait, AnyOtherSaveTakesTheTimesWithIt) {
+  ContactSaves w;
+  w.timesMoved(1000);
+  EXPECT_TRUE(w.saveNow(9000, true));
+  w.saved(true, 9000);
+  EXPECT_FALSE(w.waiting());
+  EXPECT_FALSE(w.saveNow(1000 + 61 * MINUTE, false));
+}
+
+TEST(FailedSave, IsTriedAgainEverMoreSeldomAndNeverForgotten) {
+  ContactSaves w;
+  uint32_t t = 5000;
+  EXPECT_TRUE(w.saveNow(t, true));
+  for (uint32_t minutes : {1u, 2u, 4u, 8u, 16u, 16u, 16u}) {
+    w.saved(false, t);
+    EXPECT_TRUE(w.waiting());
+    EXPECT_TRUE(w.holdsBack());
+    EXPECT_FALSE(w.saveNow(t + 5000, true)) << "a new change does not hurry it";
+    EXPECT_FALSE(w.saveNow(t + minutes * MINUTE - 1, true)) << minutes;
+    t += minutes * MINUTE;
+    EXPECT_TRUE(w.saveNow(t, false)) << minutes;
+  }
+  for (int i = 0; i < 300; i++) w.saved(false, t);
+  EXPECT_FALSE(w.saveNow(t + 16 * MINUTE - 1, false));
+  EXPECT_TRUE(w.saveNow(t + 16 * MINUTE, false));
+  w.saved(true, t);
+  EXPECT_FALSE(w.waiting());
+  EXPECT_FALSE(w.holdsBack());
+  EXPECT_TRUE(w.saveNow(t + 5000, true)) << "as before the first failure";
+}
+
+TEST(FailedSave, TheHoursSaveIsKeptToo) {
+  ContactSaves w;
+  w.timesMoved(0);
+  ASSERT_TRUE(w.saveNow(60 * MINUTE, false));
+  w.saved(false, 60 * MINUTE);
+  EXPECT_TRUE(w.waiting());
+  EXPECT_TRUE(w.saveNow(61 * MINUTE, false));
+}
+
+TEST(ErasedList, NothingOfItWaits) {
+  ContactSaves w;
+  w.timesMoved(0);
+  w.saved(false, 0);
+  w.forget();
+  EXPECT_FALSE(w.waiting());
+  EXPECT_FALSE(w.saveNow(120 * MINUTE, false));
+}
+
+TEST(ErasedList, IsTheFileInUse) {
+  EXPECT_TRUE(contactsFileRemoved("/contacts3", false, false));
+  EXPECT_TRUE(contactsFileRemoved("contacts3", false, false));
+  EXPECT_TRUE(contactsFileRemoved("/contacts3", true, true));
+  EXPECT_FALSE(contactsFileRemoved("/contacts3", false, true)) << "an old one beside the key; the list in use is there still";
+  EXPECT_FALSE(contactsFileRemoved("/channels2", true, true));
+  EXPECT_FALSE(contactsFileRemoved("/contacts3.old", false, false));
+}
+
+struct ClockAtStart : Fixture, ::testing::Test {
+  const uint32_t build = rtcBuildDayEpoch(__DATE__);
+  uint32_t start(uint32_t clock, uint32_t stamp) {
+    if (stamp) {
+      ContactInfo c = contact();
+      memset(c.id.pub_key, 0x31, PUB_KEY_SIZE);
+      c.lastmod = stamp;
+      EXPECT_TRUE(chat.addContact(c));
+    }
+    rtc.stands = true;
+    rtc.now = clock;
+    chat.bootstrapRTCfromContacts();
+    return rtc.now;
+  }
+};
+
+TEST_F(ClockAtStart, ARightClockStays) { EXPECT_EQ(build + 7200, start(build + 7200, build + 3600)); }
+TEST_F(ClockAtStart, AnUnsetClockGoesToTheNewestStamp) { EXPECT_EQ(build + 3601, start(1715770351, build + 3600)); }
+TEST_F(ClockAtStart, AClockAtTheStampGoesPastIt) { EXPECT_EQ(build + 3601, start(build + 3600, build + 3600)); }
+TEST_F(ClockAtStart, AClockThatCannotBeThePresentIsSetBack) { EXPECT_EQ(build + 3601, start(3226452825UL, build + 3600)); }
+TEST_F(ClockAtStart, NoContactsNoChange) {
+  EXPECT_EQ(1715770351u, start(1715770351, 0));
+  EXPECT_EQ(3226452825u, start(3226452825UL, 0));
+}
+
+TEST(KeptAdvert, IsWrittenWhenItsContentChangesAndOnceADay) {
+  Fixture f;
+  Advert a;
+  f.hear(T, a);
+  EXPECT_EQ(1, f.chat.kept_writes);
+  f.hear(T + 600, a);
+  f.hear(T + ADVERT_KEPT_SECS - 1, a);
+  EXPECT_EQ(1, f.chat.kept_writes);
+  f.hear(T + ADVERT_KEPT_SECS, a);
+  EXPECT_EQ(2, f.chat.kept_writes) << "a day old";
+  a.name = "SE-JKG-Hab2";   // as long as the old one
+  f.hear(T + ADVERT_KEPT_SECS + 1, a);
+  EXPECT_EQ(3, f.chat.kept_writes) << "name";
+}
+
+// The list keeps the last place it was told, so for the list nothing is new. The advert that is
+// passed on must not go on telling a place its owner has stopped telling.
+TEST(KeptAdvert, APlaceThatIsNoLongerToldIsNotSharedOn) {
+  Fixture f;
+  Advert a;
+  f.hear(T, a);
+  a.place = false;
+  EXPECT_EQ(TIMES, f.hear(T + 60, a));
+  EXPECT_EQ(2, f.chat.kept_writes);
+}
+
+TEST(KeptAdvert, AnotherWayHereIsNotAnotherAdvert) {
+  Fixture f;
+  Advert a;
+  a.hops = 2;
+  f.hear(T, a);
+  a.hops = 4;
+  f.hear(T + 60, a);
+  a.hops = 1;
+  f.hear(T + 120, a);
+  EXPECT_EQ(1, f.chat.kept_writes);
+}
+
+TEST(KeptAdvert, AnotherSenderAndAnEarlierTimeAreWritten) {
+  Fixture f;
+  f.hear(T);
+  f.hear(T + 60, Advert(), 0x32);   // the file finds its record by seven bytes of the key
+  EXPECT_EQ(2, f.chat.kept_writes);
+  f.chat.removeContact(*f.chat.lookupContactByPubKey(std::vector<uint8_t>(PUB_KEY_SIZE, 0x32).data(), PUB_KEY_SIZE));
+  f.hear(T, Advert(), 0x32);        // removed, and its clock was set back
+  EXPECT_EQ(3, f.chat.kept_writes);
+}
+
+TEST(KeptAdvert, NothingKeptOrHalfARecordIsNotGood) {
+  Fixture f;
+  f.hear(T);
+  const std::vector<uint8_t> heard = f.chat.kept;
+  const int n = (int)heard.size();
+  EXPECT_TRUE(advertKeptIsGood(heard.data(), n, heard.data(), n));
+  for (int len = 0; len < n; len++) {
+    const std::vector<uint8_t> part(heard.begin(), heard.begin() + len);   // so that a read past its end is seen
+    EXPECT_FALSE(advertKeptIsGood(part.data(), len, heard.data(), n)) << len;
+    EXPECT_FALSE(advertKeptIsGood(heard.data(), n, part.data(), len)) << len;
+    if (len < 102) EXPECT_FALSE(advertKeptIsGood(part.data(), len, part.data(), len)) << len;
+  }
+  std::vector<uint8_t> other = heard;
+  other[0] ^= 0x40;
+  EXPECT_FALSE(advertKeptIsGood(other.data(), n, heard.data(), n)) << "another payload version";
+}
+
+// The companion itself is not built here, so its calls are read in its source: the right question
+// in the right function, and in the right order. Comments do not count.
+namespace {
+
+std::string sourceOf(const char* path) {
+  std::string src;
+  FILE* f = fopen(path, "r");
+  if (f == nullptr) { ADD_FAILURE() << path; return src; }
+  char buf[4096];
+  while (fgets(buf, sizeof(buf), f)) {
+    std::string line = buf;
+    const size_t comment = line.find("//");
+    if (comment != std::string::npos) line = line.substr(0, comment) + "\n";
+    src += line;
+  }
+  fclose(f);
+  return src;
+}
+
+// From [from] to the first [to] after it.
+std::string part(const std::string& src, const std::string& from, const std::string& to = "\n}") {
+  const size_t a = src.find(from);
+  const size_t b = a == std::string::npos ? a : src.find(to, a + from.size());
+  if (b == std::string::npos) { ADD_FAILURE() << from << " ... " << to; return ""; }
+  return src.substr(a, b - a);
+}
+
+bool inOrder(const std::string& text, std::vector<std::string> calls) {
+  size_t at = 0;
+  for (const auto& c : calls) {
+    at = text.find(c, at);
+    if (at == std::string::npos) return false;
+    at += c.size();
+  }
+  return true;
+}
+
+const char* MESH = "examples/companion_radio/MyMesh.cpp";
+const std::string SOON_LINE = "dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);";
+
+}  // namespace
+
+TEST(CompanionSource, AnAdvertIsComparedWithTheContactBeforeIt) {
+  const std::string src = sourceOf(MESH);
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::onAdvertRecv("),
+                      {"\n  _contact_saves.advertComes(lookupContactByPubKey(id.pub_key, PUB_KEY_SIZE));", "\n  BaseChatMesh::onAdvertRecv("}));
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::onDiscoveredContact("),
+                      {"\n  if (!is_new && _contact_saves.advertIsNews(contact, millis())) " + SOON_LINE}));
+}
+
+TEST(CompanionSource, AChatMessageMovesTheTimesAlsoFromABlockedSender) {
+  EXPECT_TRUE(inOrder(part(sourceOf(MESH), "void MyMesh::onMessageRecv("),
+                      {"\n  _contact_saves.timesMoved(millis());", "blocksKey("}));
+}
+
+TEST(CompanionSource, TheLoopSavesWhatIsDueAndKeepsWhatFailed) {
+  const std::string src = sourceOf(MESH);
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::loop("),
+                      {"\n  if (_contact_saves.saveNow(millis(), dirty_contacts_expiry && millisHasNowPassed(dirty_contacts_expiry))) {", "\n    saveContacts();"}));
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::saveContacts("),
+                      {"\n  _contact_saves.saved(_store->saveContacts(this, save_filter), millis());", "\n  dirty_contacts_expiry = 0;"}));
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::saveWaitingContacts("),
+                      {"\n  if (dirty_contacts_expiry || _contact_saves.waiting()) saveContacts();"}));
+  const std::string store = part(sourceOf("examples/companion_radio/DataStore.cpp"), "bool DataStore::saveContacts(");
+  EXPECT_TRUE(inOrder(store, {"#if defined(NRF52_PLATFORM)", "\n  return keepOldWrite(", "#else", "if (!file) return false;",
+                              "const bool ok = write(file);", "return ok;"}));
+}
+
+TEST(CompanionSource, OnlyARealChangeKeepsTheRadioAwake) {
+  EXPECT_TRUE(inOrder(part(sourceOf(MESH), "bool MyMesh::hasPendingWork("),
+                      {"return _mgr->getOutboundTotal() > 0 || (dirty_contacts_expiry != 0 && !_contact_saves.holdsBack());"}));
+}
+
+TEST(CompanionSource, ATimeThatOthersWereToldIsSavedSoon) {
+  const std::string src = sourceOf(MESH);
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::saveContactTimesSoon("),
+                      {"\n  if (_contact_saves.timesWait() && !dirty_contacts_expiry) " + SOON_LINE}));
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::logTx("),
+                      {"\n  if (packet->getPayloadType() == PAYLOAD_TYPE_ADVERT && self_id.matches(packet->payload)) saveContactTimesSoon();"}));
+  EXPECT_TRUE(inOrder(part(src, "out_frame[0] = RESP_CODE_END_OF_CONTACTS;", "\n    }"), {"\n      saveContactTimesSoon();"}));
+}
+
+TEST(CompanionSource, WhatIsChangedOrLearnedIsSavedSoon) {
+  const std::string src = sourceOf(MESH);
+  const std::string soon = "\n  " + SOON_LINE;
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::onContactPathUpdated("), {soon})) << "a learned way";
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::onSignedMessageRecv("), {soon, "blocksKey("})) << "how far a room is read";
+  EXPECT_TRUE(inOrder(part(src, "cmd_frame[0] == CMD_RESET_PATH", "} else {"), {"\n      " + SOON_LINE}));
+  EXPECT_TRUE(inOrder(part(src, "cmd_frame[0] == CMD_ADD_UPDATE_CONTACT", "} else if (cmd_frame[0]"),
+                      {"updateContactFromFrame(*recipient,", "\n      " + SOON_LINE, "if (addContact(contact)) {", "\n        " + SOON_LINE}));
+  EXPECT_TRUE(inOrder(part(src, "cmd_frame[0] == CMD_REMOVE_CONTACT", "} else {"), {"removeContact(*recipient)", "\n      " + SOON_LINE}));
+}
+
+TEST(CompanionSource, AnErasedListIsForgotten) {
+  const std::string src = sourceOf(MESH);
+  EXPECT_TRUE(inOrder(part(src, "strcmp(cli_command, \"erase\")", "} else {"), {"if (success) {", "\n        forgetContacts();"}));
+  EXPECT_TRUE(inOrder(part(src, "memcmp(cli_command, \"rm \"", "Failed to remove"),
+                      {"if(removed){", "\n          if (contactsFileRemoved(path, is_fs2, _store->getSecondaryFS() != nullptr)) forgetContacts();"}));
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::forgetContacts("),
+                      {"\n  resetContacts();", "\n  _iter_started = false;", "\n  dirty_contacts_expiry = 0;", "\n  _contact_saves.forget();"}));
+}
+
+// Every restart and power-off in the companion, also one that is added later: the save stands
+// before it in the same branch. Only the factory reset has nothing left to save.
+TEST(CompanionSource, TheListIsSavedBeforeEveryRestartAndPowerOff) {
+  const std::string src = sourceOf(MESH);
+  int found = 0;
+  for (const std::string off : {"board.reboot();", "board.powerOff();", "esp_restart();"}) {
+    for (size_t at = src.find(off); at != std::string::npos; at = src.find(off, at + 1)) {
+      const size_t line = src.rfind('\n', at) + 1;
+      const std::string indent = src.substr(line, at - line);
+      ASSERT_EQ(std::string::npos, indent.find_first_not_of(' ')) << indent;
+      size_t open = line;                      // back to the first line that is indented less
+      while (open > 0) {
+        const size_t prev = src.rfind('\n', open - 2) + 1;
+        const std::string text = src.substr(prev, open - prev - 1);
+        const size_t first = text.find_first_not_of(' ');
+        open = prev;
+        if (first != std::string::npos && text[first] != '#' && first < indent.size()) break;
+      }
+      const std::string before = src.substr(open, line - open);
+      if (before.find("if (success)") != std::string::npos) continue;   // the factory reset
+      EXPECT_NE(std::string::npos, before.find("\n" + indent + "saveWaitingContacts();")) << before << off;
+      found++;
+    }
+  }
+  EXPECT_EQ(6, found);
+  EXPECT_TRUE(inOrder(part(src, "lou_before_power_off = []() {", "};"), {"saveWaitingMessages();", "saveWaitingContacts();"}));
+  EXPECT_TRUE(inOrder(part(src, "cmd_frame[0] == CMD_IMPORT_PRIVATE_KEY", "#else"),
+                      {"\n          saveWaitingContacts();", "\n          resetContacts();", "_store->loadContacts(this);"}));
+}
+
+TEST(CompanionSource, TheScreensAndTheMuziButtonSaveBeforePowerOff) {
+  const std::string hook = "if (lou_before_power_off) lou_before_power_off();";
+  for (const char* ui : {"src/helpers/ui/companion-new/UITask.cpp", "src/helpers/ui/companion-orig/UITask.cpp",
+                         "src/helpers/ui/companion-tiny/UITask.cpp", "variants/heltec_meshpocket_v2/ui-companion/UITask.cpp"}) {
+    EXPECT_TRUE(inOrder(part(sourceOf(ui), "void UITask::shutdown("), {"} else {", hook, "_board->powerOff();"})) << ui;
+  }
+  EXPECT_TRUE(inOrder(part(sourceOf("variants/muzi_base/target.cpp"), "static void muziPowerOff("),
+                      {"#ifdef MAX_CONTACTS", hook, "#endif", "board.powerOff();"}));
+}
+
+TEST(CompanionSource, AKeptAdvertThatIsGoodIsNotWrittenAgain) {
+  EXPECT_TRUE(inOrder(part(sourceOf("examples/companion_radio/MyMesh.h"), "bool putBlobByKey(", "\n  }"),
+                      {"\n    if (advertKeptIsGood(kept, getBlobByKey(key, key_len, kept), src_buf, len)) return true;", "return _store->putBlobByKey("}));
+}
+
+int main(int argc, char** argv) {
+  ::testing::InitGoogleTest(&argc, argv);
+  return RUN_ALL_TESTS();
+}

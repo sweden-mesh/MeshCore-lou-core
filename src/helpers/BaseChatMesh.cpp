@@ -70,7 +70,10 @@ void BaseChatMesh::bootstrapRTCfromContacts() {
       latest = contacts[i].lastmod;
     }
   }
-  if (latest != 0) {
+  // lou: a clock that is right already is ahead of every stamp, and stays. Only one that cannot be
+  // the present is set back.
+  const uint32_t now = getRTCClock()->getCurrentTime();
+  if (latest != 0 && (now <= latest || !rtcTimePlausible(now, build))) {
     getRTCClock()->setCurrentTime(latest + 1);
   }
 }

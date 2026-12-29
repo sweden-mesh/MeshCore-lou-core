@@ -363,6 +363,11 @@ void MyMesh::onContactsFull() {
   }
 }
 
+void MyMesh::onAdvertRecv(mesh::Packet* packet, const mesh::Identity& id, uint32_t timestamp, const uint8_t* app_data, size_t app_data_len) {
+  _contact_saves.advertComes(lookupContactByPubKey(id.pub_key, PUB_KEY_SIZE));   // lou
+  BaseChatMesh::onAdvertRecv(packet, id, timestamp, app_data, app_data_len);
+}
+
 void MyMesh::onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path_len, const uint8_t* path) {
   if (_serial->isConnected()) {
     if (is_new) {
@@ -397,7 +402,7 @@ void MyMesh::onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path
 
   if (_listener) _listener->onDiscoveredContact(contact, is_new, path_len, path);
 
-  if (!is_new) dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY); // only schedule lazy write for contacts that are in contacts[]
+  if (!is_new && _contact_saves.advertIsNews(contact, millis())) dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY); // only schedule lazy write for contacts that are in contacts[]
 }
 
 void MyMesh::onContactPathUpdated(const ContactInfo &contact) {
@@ -549,6 +554,7 @@ void MyMesh::sendFloodScoped(const mesh::GroupChannel& channel, mesh::Packet* pk
 void MyMesh::onMessageRecv(const ContactInfo &from, mesh::Packet *pkt, uint32_t sender_timestamp,
                            const char *text) {
   markConnectionActive(from); // in case this is from a server, and we have a connection
+  _contact_saves.timesMoved(millis());   // lou: from.lastmod
   if (_blocked.blocksKey(from.id.pub_key, PUB_KEY_SIZE)) return;   // lou: a blocked sender's chat text
   queueMessage(from, TXT_TYPE_PLAIN, pkt, sender_timestamp, NULL, 0, text);
 }
@@ -1693,9 +1699,7 @@ void MyMesh::handleCmdFrame(size_t len) {
       writeOKFrame();
     }
   } else if (cmd_frame[0] == CMD_REBOOT && memcmp(&cmd_frame[1], "reboot", 6) == 0) {
-    if (dirty_contacts_expiry) { // is there are pending dirty contacts write needed?
-      saveContacts();
-    }
+    saveWaitingContacts(); // is there are pending dirty contacts write needed?
     board.reboot();
   } else if (cmd_frame[0] == CMD_GET_BATT_AND_STORAGE) {
     uint8_t reply[11];
@@ -1729,6 +1733,7 @@ void MyMesh::handleCmdFrame(size_t len) {
           self_id = identity;
           writeOKFrame();
           // re-load contacts, to invalidate ecdh shared_secrets
+          saveWaitingContacts();   // lou
           resetContacts();
           _store->loadContacts(this);
         } else {
@@ -2264,7 +2269,32 @@ static bool save_filter(const ContactInfo& c) {
 }
 
 void MyMesh::saveContacts() {
-  _store->saveContacts(this, save_filter);
+  _contact_saves.saved(_store->saveContacts(this, save_filter), millis());
+  dirty_contacts_expiry = 0;   // lou: after a failure _contact_saves holds what waits
+}
+
+// lou: also from the hook below, for a power-off that the screen or a board starts.
+void MyMesh::saveWaitingContacts() {
+  if (dirty_contacts_expiry || _contact_saves.waiting()) saveContacts();
+}
+
+// lou: a clock without a battery starts at the newest stamp in the file after a power cut. The
+// stamps are written soon when others have been told a time.
+void MyMesh::saveContactTimesSoon() {
+  if (_contact_saves.timesWait() && !dirty_contacts_expiry) dirty_contacts_expiry = futureMillis(LAZY_CONTACTS_WRITE_DELAY);
+}
+
+// lou: the list in memory goes with its file, or the next save writes it back.
+void MyMesh::forgetContacts() {
+  resetContacts();
+  _iter_started = false;
+  dirty_contacts_expiry = 0;
+  _contact_saves.forget();
+}
+
+// lou: an advert of our own is on the air, whoever asked for it. Others ignore an earlier one.
+void MyMesh::logTx(mesh::Packet* packet, int len) {
+  if (packet->getPayloadType() == PAYLOAD_TYPE_ADVERT && self_id.matches(packet->payload)) saveContactTimesSoon();
 }
 
 void MyMesh::enterCLIRescue() {
@@ -2648,6 +2678,7 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
   // reset button (backlog L22-X30).
   if (strcmp(command, "test poweroff restart") == 0) {
     saveWaitingMessages();
+    saveWaitingContacts();
     radio_driver.powerOff();
     Serial.flush();
     delay(100);
@@ -2678,12 +2709,14 @@ bool MyMesh::handleCommand(const char* command, uint32_t sender_timestamp, char*
 #endif
 
   if (strcmp(command, "reboot") == 0) {
+    saveWaitingContacts();   // lou
     board.reboot(); // doesn't return
     return true;
   }
 
   if (strcmp(command, "poweroff") == 0 || strcmp(command, "shutdown") == 0) {
     saveWaitingMessages();   // lou
+    saveWaitingContacts();
     board.powerOff(); // doesn't return
     return true;
   }
@@ -3018,6 +3051,7 @@ void MyMesh::checkCLIRescueCmd() {
     } else if (strcmp(cli_command, "erase") == 0) {
       bool success = _store->formatFileSystem();
       if (success) {
+        forgetContacts();   // lou
         Serial.println("  > erase done");
       } else {
         Serial.println("  Error: erase failed");
@@ -3133,6 +3167,7 @@ void MyMesh::checkCLIRescueCmd() {
           removed = _store->removeFile(path);
         }
         if(removed){
+          if (contactsFileRemoved(path, is_fs2, _store->getSecondaryFS() != nullptr)) forgetContacts();   // lou
           Serial.println("File removed");
         } else {
           Serial.println("Failed to remove file");
@@ -3141,6 +3176,7 @@ void MyMesh::checkCLIRescueCmd() {
       }
 
     } else if (strcmp(cli_command, "reboot") == 0) {
+      saveWaitingContacts();   // lou
       board.reboot();  // doesn't return
     } else {
       Serial.println("  Error: unknown command");
@@ -3176,6 +3212,7 @@ void MyMesh::checkSerialInterface() {
              4); // include the most recent lastmod, so app can update their 'since'
       _serial->writeFrame(out_frame, 5);
       _iter_started = false;
+      saveContactTimesSoon();   // lou: the app asks next only for what is newer than this
     }
   //} else if (!_serial->isWriteBusy()) {
   //  checkConnections();    // TODO - deprecate the 'Connections' stuff
@@ -3202,9 +3239,8 @@ void MyMesh::loop() {
   }
 
   // is there are pending dirty contacts write needed?
-  if (dirty_contacts_expiry && millisHasNowPassed(dirty_contacts_expiry)) {
+  if (_contact_saves.saveNow(millis(), dirty_contacts_expiry && millisHasNowPassed(dirty_contacts_expiry))) {
     saveContacts();
-    dirty_contacts_expiry = 0;
   }
 
   autoScopeLoop();
@@ -3275,7 +3311,8 @@ bool MyMesh::hasPendingWork() const {
 #if defined(RX_POWERSAVING) && defined(WRAPPER_CLASS)
   if (radio_driver.isRxPowerSavingCalibrationActive()) return true;   // loop() samples the noise floor
 #endif
-  return _mgr->getOutboundTotal() > 0 || dirty_contacts_expiry != 0;
+  // lou: an hour's wait for new times, or the wait after a failed save, does not keep the radio awake
+  return _mgr->getOutboundTotal() > 0 || (dirty_contacts_expiry != 0 && !_contact_saves.holdsBack());
 }
 
 // How far a key read from a file can be trusted: 0 not at all (unread, or erased flash), 1 its
@@ -3465,7 +3502,10 @@ void MyMesh::loadWaitingMessages() {
   } else {
     saveWaitingMessages();   // no file yet: an empty one, so the next start finds it at once
   }
-  lou_before_power_off = []() { the_mesh.saveWaitingMessages(); };
+  lou_before_power_off = []() {
+    the_mesh.saveWaitingMessages();
+    the_mesh.saveWaitingContacts();
+  };
   lou_notify_silenced = []() { return the_mesh.notifySilencedNow(); };
 #ifdef LOU_COMPANION
   lou_sos_press = []() { return the_mesh.sosFromButton(); };
@@ -3478,6 +3518,7 @@ void MyMesh::checkLowBattery() {
   if (_low_battery.reading(now, board.getBattMilliVolts(), _prefs.lou_lowbatt, board.isExternalPowered())) {
     savePrefs();
     saveWaitingMessages();
+    saveWaitingContacts();
     board.powerOff();   // does not return on a board that can switch itself off
   }
 }
