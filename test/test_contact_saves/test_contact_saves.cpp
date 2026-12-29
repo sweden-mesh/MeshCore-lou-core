@@ -1,4 +1,5 @@
 // When an advert is worth a write (helpers/ContactSaves.h), on the real BaseChatMesh::onAdvertRecv.
+#define MAX_GROUP_CHANNELS 40
 #include <gtest/gtest.h>
 #include <cstring>
 #include <string>
@@ -106,6 +107,7 @@ public:
     return true;
   }
 
+  using BaseChatMesh::resetChannels;
   using BaseChatMesh::bootstrapRTCfromContacts;
   using BaseChatMesh::forgetSharedSecrets;
   ContactInfo* processAck(const uint8_t*) override { return nullptr; }
@@ -433,6 +435,32 @@ TEST(ErasedList, IsTheFileInUse) {
   for (const char* other : {"/contacts3.", "/contacts3.0", "/contacts3.10", "/contacts31", "/contacts", ""}) EXPECT_FALSE(contactsFileRemoved(other, true, true)) << other;
 }
 
+TEST(ErasedChannels, IsTheirFileInUse) {
+  EXPECT_TRUE(channelsFileRemoved("/channels2", false, false));
+  EXPECT_TRUE(channelsFileRemoved("channels2", true, true));
+  EXPECT_FALSE(channelsFileRemoved("/channels2", false, true)) << "an old one beside the key";
+  for (const char* other : {"/channels", "/channels20", "/contacts3", "/", ""}) EXPECT_FALSE(channelsFileRemoved(other, true, true)) << other;
+}
+
+TEST(ErasedChannels, LeaveNothingInMemoryAndTheFirstPlaceIsFree) {
+  Fixture f;
+  const char* psk = "izOH6cXN6mrJ5e26oRXNcg==";
+  ASSERT_NE(nullptr, f.chat.addChannel("Public", psk));
+  ASSERT_NE(nullptr, f.chat.addChannel("Second", psk));
+  ChannelDetails ch;
+  ASSERT_TRUE(f.chat.getChannel(1, ch));
+  ASSERT_TRUE(f.chat.setChannel(MAX_GROUP_CHANNELS - 1, ch));
+  f.chat.resetChannels();
+  const ChannelDetails none = {};
+  for (int i = 0; i < MAX_GROUP_CHANNELS; i++) {
+    ASSERT_TRUE(f.chat.getChannel(i, ch));
+    EXPECT_EQ(0, memcmp(&none, &ch, sizeof(ch))) << i;
+  }
+  ASSERT_NE(nullptr, f.chat.addChannel("Public", psk));
+  ASSERT_TRUE(f.chat.getChannel(0, ch));
+  EXPECT_STREQ("Public", ch.name);
+}
+
 struct ClockAtStart : Fixture, ::testing::Test {
   const uint32_t build = rtcBuildDayEpoch(__DATE__);
   uint32_t start(uint32_t clock, uint32_t stamp) {
@@ -599,7 +627,15 @@ TEST(CompanionSource, ChannelsThatWereNotSavedAreTriedAgain) {
   EXPECT_TRUE(inOrder(part(src, "if (setChannel(channel_idx, channel)) {", "} else {"), {"\n      _channel_saves.forget();", "\n      saveChannels();"}));
   EXPECT_TRUE(inOrder(part(src, "void MyMesh::loop("), {"\n  if (_channel_saves.due(millis())) saveChannels();"}));
   EXPECT_TRUE(inOrder(part(src, "void MyMesh::saveWaitingContacts("), {"\n  if (_channel_saves.any()) saveChannels();"}));
-  EXPECT_TRUE(inOrder(part(src, "strcmp(cli_command, \"erase\")", "} else {"), {"if (success) {", "\n        _channel_saves.forget();"}));
+  EXPECT_TRUE(inOrder(part(src, "strcmp(cli_command, \"erase\")", "} else {"), {"if (success) {", "\n        forgetChannels();"}));
+}
+
+TEST(CompanionSource, ErasedChannelsAreForgotten) {
+  const std::string src = sourceOf(MESH);
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::forgetChannels("), {"\n  resetChannels();", "\n  addChannel(\"Public\", PUBLIC_GROUP_PSK);", "\n  _channel_saves.forget();"}));
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::begin("), {"\n  addChannel(\"Public\", PUBLIC_GROUP_PSK);", "loadChannels(this)"})) << "what a new radio knows";
+  EXPECT_TRUE(inOrder(part(src, "memcmp(cli_command, \"rm \"", "Failed to remove"),
+                      {"if(removed){", "\n          if (channelsFileRemoved(path, is_fs2, _store->getSecondaryFS() != nullptr)) forgetChannels();"}));
 }
 
 TEST(CompanionSource, OnlyARealChangeKeepsTheRadioAwake) {

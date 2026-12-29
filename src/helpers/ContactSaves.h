@@ -113,6 +113,9 @@ static inline bool contactsFileRemoved(const char* path, bool from_second, bool 
   if (from_second != has_second || strncmp(path, "contacts3", 9) != 0) return false;
   return path[9] == 0 || (has_second && path[9] == '.' && path[10] >= '1' && path[10] <= '9' && path[11] == 0);
 }
+static inline bool channelsFileRemoved(const char* path, bool from_second, bool has_second) {
+  return from_second == has_second && strcmp(path + strspn(path, "/"), "channels2") == 0;
+}
 
 // The advert that "Share" and "Export" send is a signed one as it was heard. An older one with the
 // same content is as good: whoever has older content has it with an older time, and takes this

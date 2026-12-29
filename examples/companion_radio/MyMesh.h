@@ -313,6 +313,7 @@ private:
   void saveWaitingContacts();   // lou: before the list in memory is gone
   void saveContactTimesSoon();  // lou
   void forgetContacts();        // lou: the file was erased
+  void forgetChannels();        // lou
 
   DataStore* _store;
   NodePrefs _prefs;

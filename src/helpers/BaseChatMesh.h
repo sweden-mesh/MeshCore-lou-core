@@ -83,10 +83,7 @@ protected:
   {
     resetContacts();
 
-  #ifdef MAX_GROUP_CHANNELS
-    memset(channels, 0, sizeof(channels));
-    num_channels = 0;
-  #endif
+    resetChannels();
     txt_send_timeout = 0;
     _pendingLoopback = NULL;
     memset(connections, 0, sizeof(connections));
@@ -97,6 +94,12 @@ protected:
   void resetContacts() {
     memset(contacts, 0, sizeof(contacts[0])*MAX_ANON_CONTACTS);   // set all to have type = ADV_TYPE_NONE(0)
     num_contacts = MAX_ANON_CONTACTS;  // seed the first contacts for anon requests
+  }
+  void resetChannels() {   // lou: also when their file is erased
+  #ifdef MAX_GROUP_CHANNELS
+    memset(channels, 0, sizeof(channels));
+    num_channels = 0;
+  #endif
   }
   void forgetSharedSecrets() {   // lou: this node has another key
     for (int i = 0; i < num_contacts; i++) contacts[i].shared_secret_valid = false;

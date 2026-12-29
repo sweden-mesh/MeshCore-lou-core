@@ -2294,6 +2294,13 @@ void MyMesh::forgetContacts() {
   _contact_saves.forget();
 }
 
+// lou: as on a new radio, which knows Public only.
+void MyMesh::forgetChannels() {
+  resetChannels();
+  addChannel("Public", PUBLIC_GROUP_PSK);
+  _channel_saves.forget();
+}
+
 // lou: an advert of our own is on the air, whoever asked for it. Others ignore an earlier one.
 void MyMesh::logTx(mesh::Packet* packet, int len) {
   if (packet->getPayloadType() == PAYLOAD_TYPE_ADVERT && self_id.matches(packet->payload)) saveContactTimesSoon();
@@ -3054,7 +3061,7 @@ void MyMesh::checkCLIRescueCmd() {
       bool success = _store->formatFileSystem();
       if (success) {
         forgetContacts();   // lou
-        _channel_saves.forget();
+        forgetChannels();
         Serial.println("  > erase done");
       } else {
         Serial.println("  Error: erase failed");
@@ -3178,6 +3185,7 @@ void MyMesh::checkCLIRescueCmd() {
             if (strchr(path, '.')) _store->loadContacts(this);   // a part of the list: the rest stays
             else _store->removeContactParts();
           }
+          if (channelsFileRemoved(path, is_fs2, _store->getSecondaryFS() != nullptr)) forgetChannels();
           Serial.println("File removed");
         } else {
           Serial.println("Failed to remove file");
