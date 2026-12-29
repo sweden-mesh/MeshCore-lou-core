@@ -544,16 +544,8 @@ void DataStore::migrateToSecondaryFS() {
     _fs->remove("/adv_blobs");
     }
   }
-  if (!holdsData(*_fsExtra, "/contacts3", FILE_O_READ)) {   // lou: an empty one is a move that was cut off
-    if (_fs->exists("/contacts3")) {
-      moveWhole(*_fs, *_fsExtra, "/contacts3", "/new.tmp", FILE_O_READ, FILE_O_WRITE);   // lou: a power cut leaves the old one
-    }
-  }
-  if (!holdsData(*_fsExtra, "/channels2", FILE_O_READ)) {   // lou: an empty one is a move that was cut off
-    if (_fs->exists("/channels2")) {
-      moveWhole(*_fs, *_fsExtra, "/channels2", "/new.tmp", FILE_O_READ, FILE_O_WRITE);   // lou: a power cut leaves the old one
-    }
-  }
+  bringOver(*_fs, *_fsExtra, "/contacts3", "/new.tmp", FILE_O_READ, FILE_O_WRITE);   // lou: a power cut leaves the old one; removes it when there is a new one
+  bringOver(*_fs, *_fsExtra, "/channels2", "/new.tmp", FILE_O_READ, FILE_O_WRITE);   // lou: a power cut leaves the old one; removes it when there is a new one
   // cleanup nodes which have been testing the extra fs, copy _main.id and new_prefs back to primary
   if (_fsExtra->exists("/_main.id")) {
       if (_fs->exists("/_main.id")) {_fs->remove("/_main.id");}
@@ -590,12 +582,6 @@ void DataStore::migrateToSecondaryFS() {
   // remove files from where they should not be anymore
   if (_fs->exists("/adv_blobs")) {
     _fs->remove("/adv_blobs");
-  }
-  if (_fs->exists("/contacts3") && holdsData(*_fsExtra, "/contacts3", FILE_O_READ)) {   // lou: not one that could not be moved
-    _fs->remove("/contacts3");
-  }
-  if (_fs->exists("/channels2") && holdsData(*_fsExtra, "/channels2", FILE_O_READ)) {   // lou: not one that could not be moved
-    _fs->remove("/channels2");
   }
   if (_fsExtra->exists("/_main.id")) {
     _fsExtra->remove("/_main.id");
