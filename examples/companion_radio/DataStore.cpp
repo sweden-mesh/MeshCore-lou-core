@@ -478,6 +478,32 @@ bool DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactIn
 #endif
 }
 
+// ---- lou: the time of the radio's own last advert (helpers/OwnAdvertTime.h) ----
+OwnAdvertTime DataStore::ownAdvert() {
+  OwnAdvertTime last;
+  for (const char* name : OWN_ADVERT_FILES) {
+    uint8_t rec[OWN_ADVERT_RECORD_SIZE];
+    if (!_fs->exists(name)) continue;
+    File file = openRead(name);
+    if (!file) continue;
+    if (file.read(rec, sizeof(rec)) == sizeof(rec)) last.take(rec);
+    file.close();
+  }
+  return last;
+}
+uint32_t DataStore::loadAdvertTime() { return ownAdvert().time; }
+
+bool DataStore::saveAdvertTime(uint32_t time) {
+  const OwnAdvertTime last = ownAdvert();
+  if (last.number && last.time == time) return true;
+  uint8_t rec[OWN_ADVERT_RECORD_SIZE];
+  File file = openForWrite(last.next(time, rec));
+  if (!file) return false;
+  file.write(rec, sizeof(rec));
+  file.close();                          // does not say when it failed
+  return ownAdvert().time == time;
+}
+
 void DataStore::loadChannels(DataStoreHost* host) {
     File file = openRead(_getContactsChannelsFS(), "/channels2");
     if (file) {

@@ -4,6 +4,7 @@
 #include <helpers/ContactInfo.h>
 #include <helpers/ChannelDetails.h>
 #include <helpers/CompanionNodePrefs.h>
+#include <helpers/OwnAdvertTime.h>
 
 class DataStoreHost {
 public:
@@ -49,6 +50,8 @@ public:
   void loadContacts(DataStoreHost* host, uint8_t which = 0xFF);   // lou: which, a bit for each file
   bool saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c) = NULL, bool* times_left = NULL);   // lou: times_left, see ContactFiles.h
   void removeContactParts();   // lou: what the list has beside /contacts3 (helpers/ContactFiles.h)
+  uint32_t loadAdvertTime();             // lou: of the radio's own last advert, 0 when none is known (helpers/OwnAdvertTime.h)
+  bool saveAdvertTime(uint32_t time);    // lou: before that advert is sent
   void loadChannels(DataStoreHost* host);
   bool saveChannels(DataStoreHost* host);   // lou: false when the list is not in the storage
   void migrateToSecondaryFS();
@@ -64,6 +67,7 @@ public:
   uint32_t getStorageTotalKb() const;
 
 private:
+  OwnAdvertTime ownAdvert();             // lou
   bool channelsAreSaved(DataStoreHost* host);   // lou
   FILESYSTEM* _getContactsChannelsFS() const { if (_fsExtra) return _fsExtra; return _fs;};
 };

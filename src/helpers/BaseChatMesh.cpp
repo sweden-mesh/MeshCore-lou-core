@@ -60,11 +60,11 @@ void BaseChatMesh::sendAckTo(const ContactInfo& dest, const uint8_t* ack_hash, u
   }
 }
 
-void BaseChatMesh::bootstrapRTCfromContacts() {
-  uint32_t latest = 0;
+void BaseChatMesh::bootstrapRTCfromContacts(uint32_t own_advert) {
   // lou: a stamp that cannot be a time is not followed (helpers/RtcBackup.h). One radio's
   // contacts were all stamped decades ahead, and its clock went there again at every start.
   const uint32_t build = rtcBuildDayEpoch(__DATE__);
+  uint32_t latest = rtcStampTellsTheTime(own_advert, build) ? own_advert : 0;
   for (int i = 0; i < num_contacts; i++) {
     if (contacts[i].lastmod > latest && rtcStampTellsTheTime(contacts[i].lastmod, build)) {
       latest = contacts[i].lastmod;

@@ -1157,7 +1157,7 @@ void MyMesh::begin() {
   resetContacts();
   _store->loadContacts(this);
   LOU_BEGIN_MARK("contacts");
-  bootstrapRTCfromContacts();
+  bootstrapRTCfromContacts(_store->loadAdvertTime());
   addChannel("Public", PUBLIC_GROUP_PSK); // pre-configure public channel
   _store->loadChannels(this);
   LOU_BEGIN_MARK("channels");
@@ -1484,6 +1484,7 @@ void MyMesh::handleCmdFrame(size_t len) {
       pkt = createSelfAdvert(_prefs.node_name, sensors.node_lat, sensors.node_lon);
     }
     if (pkt) {
+      keepAdvertTime(pkt);   // lou: before it is sent
       if (len >= 2 && cmd_frame[1] == 1) { // optional param (1 = flood, 0 = zero hop)
         unsigned long delay_millis = 0;
         TransportKey default_scope;
@@ -1568,6 +1569,7 @@ void MyMesh::handleCmdFrame(size_t len) {
         pkt = createSelfAdvert(_prefs.node_name, sensors.node_lat, sensors.node_lon);
       }
       if (pkt) {
+        keepAdvertTime(pkt);   // lou: whoever gets it takes no earlier advert afterwards
         pkt->header |= ROUTE_TYPE_FLOOD; // would normally be sent in this mode
 
         out_frame[0] = RESP_CODE_EXPORT_CONTACT;
@@ -2292,6 +2294,13 @@ void MyMesh::forgetContacts() {
   _iter_started = false;
   dirty_contacts_expiry = 0;
   _contact_saves.forget();
+}
+
+// lou: else the clock can start behind it after a loss of power, and others leave out the next adverts (helpers/OwnAdvertTime.h).
+void MyMesh::keepAdvertTime(const mesh::Packet* advert) {
+  uint32_t stamp;
+  memcpy(&stamp, &advert->payload[PUB_KEY_SIZE], 4);
+  _store->saveAdvertTime(stamp);
 }
 
 // lou: as on a new radio, which knows Public only.

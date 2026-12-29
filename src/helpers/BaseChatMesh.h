@@ -89,7 +89,7 @@ protected:
     memset(connections, 0, sizeof(connections));
   }
 
-  void bootstrapRTCfromContacts();
+  void bootstrapRTCfromContacts(uint32_t own_advert = 0);   // lou: own_advert, helpers/OwnAdvertTime.h
 
   void resetContacts() {
     memset(contacts, 0, sizeof(contacts[0])*MAX_ANON_CONTACTS);   // set all to have type = ADV_TYPE_NONE(0)

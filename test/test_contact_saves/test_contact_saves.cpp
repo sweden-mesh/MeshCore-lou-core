@@ -10,6 +10,7 @@
 #include "helpers/AdvertDataHelpers.cpp"
 #include "helpers/BaseChatMesh.cpp"
 #include "helpers/ContactSaves.h"
+#include "helpers/OwnAdvertTime.h"
 
 void StrHelper::strncpy(char* dest, const char* src, size_t buf_sz) {
   if (buf_sz == 0) return;
@@ -483,9 +484,50 @@ TEST(ErasedChannels, NothingIsSentOnAnEmptyPlace) {
   EXPECT_TRUE(f.chat.sendGroupMessage(T, ch.channel, "me", "text", 4)) << "any key will do, also of a place without a name";
 }
 
+// What a radio reads after a cut: each of the two files whole, empty, or with anything in it.
+TEST(OwnAdvert, TheLaterRecordCountsAlsoWhenItsTimeIsEarlier) {
+  uint8_t a[OWN_ADVERT_RECORD_SIZE], b[OWN_ADVERT_RECORD_SIZE], c[OWN_ADVERT_RECORD_SIZE];
+  OwnAdvertTime now;
+  const std::string first = now.next(T, a);
+  now.take(a);
+  EXPECT_EQ(T, now.time);
+  const std::string second = now.next(T - 500, b);     // its clock was set back
+  now.take(b);
+  EXPECT_EQ(T - 500, now.time);
+  EXPECT_NE(first, second);
+  EXPECT_EQ(first, now.next(T, c)) << "the older one is written over";
+  OwnAdvertTime other_way;
+  other_way.take(b);
+  other_way.take(a);
+  EXPECT_EQ(T - 500, other_way.time);
+}
+
+TEST(OwnAdvert, ADamagedRecordIsLeftOut) {
+  uint8_t a[OWN_ADVERT_RECORD_SIZE], b[OWN_ADVERT_RECORD_SIZE];
+  OwnAdvertTime one, two;
+  one.next(T, a);
+  one.take(a);
+  one.next(T + 60, b);
+  for (int bit = 0; bit < OWN_ADVERT_RECORD_SIZE * 8; bit++) {
+    b[bit / 8] ^= 1 << bit % 8;
+    two = one;
+    two.take(b);
+    EXPECT_EQ(T, two.time) << bit;
+    b[bit / 8] ^= 1 << bit % 8;
+  }
+  for (int fill : {0, 0xFF}) {
+    uint8_t blank[OWN_ADVERT_RECORD_SIZE];
+    memset(blank, fill, sizeof(blank));
+    OwnAdvertTime none;
+    none.take(blank);
+    EXPECT_EQ(0u, none.number) << fill;
+    EXPECT_EQ(0u, none.time) << fill;
+  }
+}
+
 struct ClockAtStart : Fixture, ::testing::Test {
   const uint32_t build = rtcBuildDayEpoch(__DATE__);
-  uint32_t start(uint32_t clock, uint32_t stamp) {
+  uint32_t start(uint32_t clock, uint32_t stamp, uint32_t own_advert = 0) {
     if (stamp) {
       ContactInfo c = contact();
       memset(c.id.pub_key, 0x31, PUB_KEY_SIZE);
@@ -494,7 +536,7 @@ struct ClockAtStart : Fixture, ::testing::Test {
     }
     rtc.stands = true;
     rtc.now = clock;
-    chat.bootstrapRTCfromContacts();
+    chat.bootstrapRTCfromContacts(own_advert);
     return rtc.now;
   }
 };
@@ -503,6 +545,14 @@ TEST_F(ClockAtStart, ARightClockStays) { EXPECT_EQ(build + 7200, start(build + 7
 TEST_F(ClockAtStart, AnUnsetClockGoesToTheNewestStamp) { EXPECT_EQ(build + 3601, start(1715770351, build + 3600)); }
 TEST_F(ClockAtStart, AClockAtTheStampGoesPastIt) { EXPECT_EQ(build + 3601, start(build + 3600, build + 3600)); }
 TEST_F(ClockAtStart, AClockThatCannotBeThePresentIsSetBack) { EXPECT_EQ(build + 3601, start(3226452825UL, build + 3600)); }
+TEST_F(ClockAtStart, AnOwnAdvertLaterThanEveryContactCounts) { EXPECT_EQ(build + 9001, start(1715770351, build + 3600, build + 9000)); }
+TEST_F(ClockAtStart, AnOwnAdvertWithoutAnyContactCounts) { EXPECT_EQ(build + 9001, start(1715770351, 0, build + 9000)); }
+TEST_F(ClockAtStart, AnOlderOwnAdvertChangesNothing) { EXPECT_EQ(build + 3601, start(1715770351, build + 3600, build + 9)); }
+TEST_F(ClockAtStart, ARightClockIsNotSetBackToTheOwnAdvert) { EXPECT_EQ(build + 9500, start(build + 9500, 0, build + 9000)); }
+TEST_F(ClockAtStart, AnOwnAdvertThatCannotBeATimeIsNotFollowed) {
+  EXPECT_EQ(1715770351u, start(1715770351, 0, 3226452825UL));
+  EXPECT_EQ(1715770351u, start(1715770351, 0, RTC_BACKUP_TIME_MIN));
+}
 TEST_F(ClockAtStart, NoContactsNoChange) {
   EXPECT_EQ(1715770351u, start(1715770351, 0));
   EXPECT_EQ(3226452825u, start(3226452825UL, 0));
@@ -650,6 +700,17 @@ TEST(CompanionSource, ChannelsThatWereNotSavedAreTriedAgain) {
   EXPECT_TRUE(inOrder(part(src, "void MyMesh::loop("), {"\n  if (_channel_saves.due(millis())) saveChannels();"}));
   EXPECT_TRUE(inOrder(part(src, "void MyMesh::saveWaitingContacts("), {"\n  if (_channel_saves.any()) saveChannels();"}));
   EXPECT_TRUE(inOrder(part(src, "strcmp(cli_command, \"erase\")", "} else {"), {"if (success) {", "\n        forgetChannels();"}));
+}
+
+TEST(CompanionSource, TheTimeOfAnOwnAdvertIsSavedBeforeItIsSent) {
+  const std::string src = sourceOf(MESH);
+  EXPECT_TRUE(inOrder(part(src, "cmd_frame[0] == CMD_SEND_SELF_ADVERT", "} else if (cmd_frame[0]"), {"\n      keepAdvertTime(pkt);", "sendFloodScoped(", "sendZeroHop("}));
+  EXPECT_TRUE(inOrder(part(src, "cmd_frame[0] == CMD_EXPORT_CONTACT", "lookupContactByPubKey("), {"\n        keepAdvertTime(pkt);", "writeFrame("}));
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::keepAdvertTime("), {"memcpy(&stamp, &advert->payload[PUB_KEY_SIZE], 4);", "\n  _store->saveAdvertTime(stamp);"}));
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::begin("), {"loadContacts(this)", "\n  bootstrapRTCfromContacts(_store->loadAdvertTime());"}));
+  int made = 0;
+  for (size_t at = src.find("= createSelfAdvert("); at != std::string::npos; at = src.find("= createSelfAdvert(", at + 1)) made++;
+  EXPECT_EQ(4, made) << "a new place that makes an own advert keeps its time too";
 }
 
 TEST(CompanionSource, ErasedChannelsAreForgotten) {
