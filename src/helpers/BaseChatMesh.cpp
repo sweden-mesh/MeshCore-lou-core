@@ -535,7 +535,14 @@ int  BaseChatMesh::sendCommandData(const ContactInfo& recipient, uint32_t timest
   return rc;
 }
 
+// lou: an empty place in the list has a key of zeroes, which everyone knows.
+static bool hasNoKey(const mesh::GroupChannel& channel) {
+  for (uint8_t b : channel.secret) if (b) return false;
+  return true;
+}
+
 bool BaseChatMesh::sendGroupMessage(uint32_t timestamp, mesh::GroupChannel& channel, const char* sender_name, const char* text, int text_len) {
+  if (hasNoKey(channel)) return false;   // lou
   if (text_len < 0) {   // memcpy() below would read this as a size_t, so clamping cannot catch it
     MESH_DEBUG_PRINTLN("sendGroupMessage: invalid negative text_len=%d", text_len);
     return false;
@@ -562,6 +569,7 @@ bool BaseChatMesh::sendGroupMessage(uint32_t timestamp, mesh::GroupChannel& chan
 }
 
 bool BaseChatMesh::sendGroupData(mesh::GroupChannel& channel, uint8_t* path, uint8_t path_len, uint16_t data_type, const uint8_t* data, int data_len) {
+  if (hasNoKey(channel)) return false;   // lou
   if (data_len < 0) {
     MESH_DEBUG_PRINTLN("sendGroupData: invalid negative data_len=%d", data_len);
     return false;

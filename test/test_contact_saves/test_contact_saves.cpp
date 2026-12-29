@@ -58,9 +58,12 @@ public:
 
 class DummyPackets : public mesh::PacketManager {
 public:
-  mesh::Packet* allocNew() override { return nullptr; }
+  bool room = false;
+  int sent = 0;
+  mesh::Packet packet;
+  mesh::Packet* allocNew() override { return room ? &packet : nullptr; }
   void free(mesh::Packet*) override {}
-  void queueOutbound(mesh::Packet*, uint8_t, uint32_t) override {}
+  void queueOutbound(mesh::Packet*, uint8_t, uint32_t) override { sent++; }
   mesh::Packet* getNextOutbound(uint32_t) override { return nullptr; }
   int getOutboundCount(uint32_t) const override { return 0; }
   int getOutboundTotal() const override { return 0; }
@@ -459,6 +462,25 @@ TEST(ErasedChannels, LeaveNothingInMemoryAndTheFirstPlaceIsFree) {
   ASSERT_NE(nullptr, f.chat.addChannel("Public", psk));
   ASSERT_TRUE(f.chat.getChannel(0, ch));
   EXPECT_STREQ("Public", ch.name);
+}
+
+// An app that still shows a list that was erased here: its text must not go out under a key that everyone knows.
+TEST(ErasedChannels, NothingIsSentOnAnEmptyPlace) {
+  Fixture f;
+  ASSERT_NE(nullptr, f.chat.addChannel("Public", "izOH6cXN6mrJ5e26oRXNcg=="));
+  ChannelDetails ch;
+  uint8_t data[4] = {1, 2, 3, 4};
+  ASSERT_TRUE(f.chat.getChannel(0, ch));
+  f.mgr.room = true;
+  EXPECT_TRUE(f.chat.sendGroupMessage(T, ch.channel, "me", "text", 4));
+  EXPECT_TRUE(f.chat.sendGroupData(ch.channel, nullptr, OUT_PATH_UNKNOWN, 0x100, data, 4));
+  EXPECT_EQ(2, f.mgr.sent);
+  ASSERT_TRUE(f.chat.getChannel(5, ch));
+  EXPECT_FALSE(f.chat.sendGroupMessage(T, ch.channel, "me", "text", 4));
+  EXPECT_FALSE(f.chat.sendGroupData(ch.channel, nullptr, OUT_PATH_UNKNOWN, 0x100, data, 4));
+  EXPECT_EQ(2, f.mgr.sent);
+  ch.channel.secret[15] = 1;
+  EXPECT_TRUE(f.chat.sendGroupMessage(T, ch.channel, "me", "text", 4)) << "any key will do, also of a place without a name";
 }
 
 struct ClockAtStart : Fixture, ::testing::Test {
