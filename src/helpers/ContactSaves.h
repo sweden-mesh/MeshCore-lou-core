@@ -125,7 +125,7 @@ static inline bool channelsFileRemoved(const char* path, bool from_second, bool 
 // On an nRF52 they share a file with a number of places, and each write erases the same page of its
 // directory. So a place is written at most once in this time, for a new sender too: a full file then
 // takes 10,000 writes a year, the erases a page is made for. With 100 places that is 3 days and 15 hours.
-#define ADVERT_PLACE_KEPT_SECS(places)   ((places) * (365 * 86400UL / 10000))
+#define ADVERT_PLACE_KEPT_SECS(places)   ((places) * 365 * 86400UL / 10000)
 
 static inline int advertKeyAt(const uint8_t advert[]) { return 2 + (advert[1] & 63) * ((advert[1] >> 6) + 1); }
 static inline uint32_t advertTimeOf(const uint8_t advert[], int len) {

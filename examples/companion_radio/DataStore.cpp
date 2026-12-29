@@ -701,6 +701,7 @@ bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src
     uint32_t pos = 0, found_pos = 0;
     uint32_t min_timestamp = 0xFFFFFFFF;
     bool has_place = false;   // lou
+    const uint32_t now = _clock->getCurrentTime();
 
     // search for matching key OR evict by oldest timestamp
     BlobRec tmp;
@@ -711,6 +712,7 @@ bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src
         has_place = true;
         break;
       }
+      if (tmp.timestamp > now) tmp.timestamp = 0;   // lou: the clock was ahead; it would hold its place until then
       if (tmp.timestamp < min_timestamp) {
         min_timestamp = tmp.timestamp;
         found_pos = pos;
@@ -720,7 +722,7 @@ bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src
     }
 
     // lou: nobody loses a place this soon, but for a contact that was just added
-    if (!has_place && !just_added && _clock->getCurrentTime() - min_timestamp < advertKeptSecs()) {
+    if (!has_place && !just_added && now - min_timestamp < advertKeptSecs()) {
       file.close();
       return true;
     }

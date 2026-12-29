@@ -683,7 +683,8 @@ TEST_F(KeptPlaces, NobodyLosesAPlaceTooSoon) {
   EXPECT_EQ(files, s.fs.files);
   rtc.now++;
   EXPECT_TRUE(hear(100));
-  EXPECT_FALSE(hear(101)) << "the others were as old, and one was taken";
+  for (int i = 101; i < 200; i++) EXPECT_TRUE(hear(i)) << i;
+  EXPECT_FALSE(hear(200)) << "every place is new again";
 }
 
 TEST_F(KeptPlaces, AContactJustAddedGetsTheOldestPlaceAtOnce) {
@@ -705,8 +706,8 @@ TEST_F(KeptPlaces, AClockThatWasAheadDoesNotCloseTheFile) {
   rtc.now += 400 * 86400;
   fill();
   rtc.now -= 400 * 86400;
-  EXPECT_TRUE(hear(100));
-  EXPECT_TRUE(hear(0)) << "its place, though its time is ahead";
+  for (int i = 100; i < 200; i++) EXPECT_TRUE(hear(i)) << i;
+  EXPECT_FALSE(hear(200));
 }
 
 // Older firmware heard 120 contacts of the other files anew, and there is no room to clear them out of those.
