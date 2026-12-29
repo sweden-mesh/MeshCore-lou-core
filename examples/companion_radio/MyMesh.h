@@ -298,8 +298,10 @@ private:
   }
   bool putBlobByKey(const uint8_t key[], int key_len, const uint8_t src_buf[], int len) override {
     static uint8_t kept[MAX_TRANS_UNIT];   // lou: the write below is where the stack is deepest
-    if (advertKeptIsGood(kept, getBlobByKey(key, key_len, kept), src_buf, len)) return true;
-    return _store->putBlobByKey(key, key_len, src_buf, len);
+    if (advertKeptIsGood(kept, getBlobByKey(key, key_len, kept), src_buf, len, _store->advertKeptSecs())) return true;
+    // lou: a contact that this advert added has its time already, one from before still has an older
+    const ContactInfo* c = lookupContactByPubKey(key, PUB_KEY_SIZE);
+    return _store->putBlobByKey(key, key_len, src_buf, len, c && c->last_advert_timestamp == advertTimeOf(src_buf, len));
   }
 
   void checkCLIRescueCmd();

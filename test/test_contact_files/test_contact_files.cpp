@@ -97,7 +97,8 @@ public:
 
 class RTC : public mesh::RTCClock {
 public:
-  uint32_t getCurrentTime() override { return STAMP; }
+  uint32_t now = STAMP;
+  uint32_t getCurrentTime() override { return now; }
   void setCurrentTime(uint32_t) override {}
 } rtc;
 
@@ -654,6 +655,59 @@ TEST(FailedSave, AFileThatCouldNotBeReadIsNotTakenForNone) {
 
 const std::string ADVERTS(100 * 260, 'a');
 const uint8_t SHARED[120] = {1, 2, 3, 4, 5, 6, 7, 8};
+
+// The adverts kept for "Share" have 100 places in one file, and each write wears the same page.
+struct KeptPlaces : ::testing::Test {
+  Storage s;
+  const uint32_t secs = s.store.advertKeptSecs();
+  void SetUp() override { rtc.now = 1900000000; }
+  void TearDown() override { rtc.now = STAMP; }
+  bool hear(int sender, bool just_added = false) {     // true: its place in the file has this very advert
+    uint8_t advert[120] = {(uint8_t)sender, 1, 2, 3, 4, 5, 6, 7, (uint8_t)++count}, kept[256];
+    EXPECT_TRUE(s.store.putBlobByKey(advert, 8, advert, sizeof(advert), just_added));
+    return s.store.getBlobByKey(advert, 8, kept) == sizeof(advert) && memcmp(kept, advert, sizeof(advert)) == 0;
+  }
+  void fill() { for (int i = 0; i < 100; i++) EXPECT_TRUE(hear(i)) << i; }
+  int count = 0;
+};
+
+TEST_F(KeptPlaces, AFullFileTakesTenThousandWritesAYear) {
+  EXPECT_EQ(100 * 365 * 86400ULL / 10000, secs);
+}
+
+TEST_F(KeptPlaces, NobodyLosesAPlaceTooSoon) {
+  fill();
+  const auto files = s.fs.files;
+  rtc.now += secs - 1;
+  EXPECT_FALSE(hear(100));
+  EXPECT_EQ(files, s.fs.files);
+  rtc.now++;
+  EXPECT_TRUE(hear(100));
+  EXPECT_FALSE(hear(101)) << "the others were as old, and one was taken";
+}
+
+TEST_F(KeptPlaces, AContactJustAddedGetsTheOldestPlaceAtOnce) {
+  hear(0);
+  rtc.now += 60;
+  for (int i = 1; i < 100; i++) hear(i);
+  EXPECT_TRUE(hear(100, true));
+  uint8_t kept[256], first[8] = {0, 1, 2, 3, 4, 5, 6, 7}, second[8] = {1, 1, 2, 3, 4, 5, 6, 7};
+  EXPECT_EQ(0, s.store.getBlobByKey(first, 8, kept));
+  EXPECT_EQ(120, s.store.getBlobByKey(second, 8, kept));
+}
+
+TEST_F(KeptPlaces, WhoHasAPlaceIsWrittenAlsoTheSameDay) {
+  fill();
+  EXPECT_TRUE(hear(7)) << "whether its content is new is asked before";
+}
+
+TEST_F(KeptPlaces, AClockThatWasAheadDoesNotCloseTheFile) {
+  rtc.now += 400 * 86400;
+  fill();
+  rtc.now -= 400 * 86400;
+  EXPECT_TRUE(hear(100));
+  EXPECT_TRUE(hear(0)) << "its place, though its time is ahead";
+}
 
 // Older firmware heard 120 contacts of the other files anew, and there is no room to clear them out of those.
 struct NoRoom : ::testing::Test {

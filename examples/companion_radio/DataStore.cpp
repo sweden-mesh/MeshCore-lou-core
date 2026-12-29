@@ -690,7 +690,9 @@ uint8_t DataStore::getBlobByKey(const uint8_t key[], int key_len, uint8_t dest_b
   return len;
 }
 
-bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src_buf[], uint8_t len) {
+uint32_t DataStore::advertKeptSecs() const { return ADVERT_PLACE_KEPT_SECS(MAX_BLOBRECS); }
+
+bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src_buf[], uint8_t len, bool just_added) {
   if (len < PUB_KEY_SIZE+4+SIGNATURE_SIZE || len > MAX_ADVERT_PKT_LEN) return false;
   checkAdvBlobFile();
   if (!_getContactsChannelsFS()->exists("/adv_blobs")) return false;   // lou: no room for all of it; a short one would stay short
@@ -698,6 +700,7 @@ bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src
   if (file) {
     uint32_t pos = 0, found_pos = 0;
     uint32_t min_timestamp = 0xFFFFFFFF;
+    bool has_place = false;   // lou
 
     // search for matching key OR evict by oldest timestamp
     BlobRec tmp;
@@ -705,6 +708,7 @@ bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src
     while (file.read((uint8_t *) &tmp, sizeof(tmp)) == sizeof(tmp)) {
       if (memcmp(key, tmp.key, sizeof(tmp.key)) == 0) {  // only match by 7 byte prefix
         found_pos = pos;
+        has_place = true;
         break;
       }
       if (tmp.timestamp < min_timestamp) {
@@ -713,6 +717,12 @@ bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src
       }
 
       pos += sizeof(tmp);
+    }
+
+    // lou: nobody loses a place this soon, but for a contact that was just added
+    if (!has_place && !just_added && _clock->getCurrentTime() - min_timestamp < advertKeptSecs()) {
+      file.close();
+      return true;
     }
 
     memcpy(tmp.key, key, sizeof(tmp.key));  // just record 7 byte prefix of key
@@ -754,7 +764,9 @@ uint8_t DataStore::getBlobByKey(const uint8_t key[], int key_len, uint8_t dest_b
   return 0; // not found
 }
 
-bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src_buf[], uint8_t len) {
+uint32_t DataStore::advertKeptSecs() const { return ADVERT_KEPT_SECS; }
+
+bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src_buf[], uint8_t len, bool just_added) {
   char path[64];
   makeBlobPath(key, key_len, path, sizeof(path));
 

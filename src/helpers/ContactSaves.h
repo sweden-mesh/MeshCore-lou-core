@@ -119,22 +119,34 @@ static inline bool channelsFileRemoved(const char* path, bool from_second, bool 
 
 // The advert that "Share" and "Export" send is a signed one as it was heard. An older one with the
 // same content is as good: whoever has older content has it with an older time, and takes this
-// one. It is written again once a day, because a full file gives up the one written longest ago.
+// one. It is written again once a day.
 #define ADVERT_KEPT_SECS   86400UL
+
+// On an nRF52 they share a file with a number of places, and each write erases the same page of its
+// directory. So a place is written at most once in this time, for a new sender too: a full file then
+// takes 10,000 writes a year, the erases a page is made for. With 100 places that is 3 days and 15 hours.
+#define ADVERT_PLACE_KEPT_SECS(places)   ((places) * (365 * 86400UL / 10000))
+
+static inline int advertKeyAt(const uint8_t advert[]) { return 2 + (advert[1] & 63) * ((advert[1] >> 6) + 1); }
+static inline uint32_t advertTimeOf(const uint8_t advert[], int len) {
+  uint32_t time = 0;
+  if (len >= 2 && len >= advertKeyAt(advert) + PUB_KEY_SIZE + 4) memcpy(&time, &advert[advertKeyAt(advert) + PUB_KEY_SIZE], 4);
+  return time;
+}
 
 // Both as Packet::writeTo() gives them for a flood without transport codes: header, path length,
 // path, then key, time, signature and content. The path is not compared: sharing drops it.
-static inline bool advertKeptIsGood(const uint8_t kept[], int kept_len, const uint8_t heard[], int heard_len) {
+static inline bool advertKeptIsGood(const uint8_t kept[], int kept_len, const uint8_t heard[], int heard_len,
+                                    uint32_t kept_secs = ADVERT_KEPT_SECS) {
   const int before_content = PUB_KEY_SIZE + 4 + SIGNATURE_SIZE;
   if (kept_len < 2 || heard_len < 2 || kept[0] != heard[0]) return false;
-  const int k = 2 + (kept[1] & 63) * ((kept[1] >> 6) + 1);
-  const int h = 2 + (heard[1] & 63) * ((heard[1] >> 6) + 1);
+  const int k = advertKeyAt(kept), h = advertKeyAt(heard);
   const int content = heard_len - h - before_content;
   if (content < 0 || kept_len - k - before_content != content) return false;
   uint32_t kept_time, heard_time;
   memcpy(&kept_time, &kept[k + PUB_KEY_SIZE], 4);
   memcpy(&heard_time, &heard[h + PUB_KEY_SIZE], 4);
   return memcmp(&kept[k], &heard[h], PUB_KEY_SIZE) == 0 &&
-         (uint32_t)(heard_time - kept_time) < ADVERT_KEPT_SECS &&   // an earlier time counts as far away
+         (uint32_t)(heard_time - kept_time) < kept_secs &&   // an earlier time counts as far away
          memcmp(&kept[k + before_content], &heard[h + before_content], content) == 0;
 }

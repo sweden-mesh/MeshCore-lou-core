@@ -90,6 +90,7 @@ public:
   ContactSaves saves;
   Outcome outcome = DROPPED;
   int kept_writes = 0;
+  bool just_added = false;
   std::vector<uint8_t> kept;
 
   Companion(mesh::Radio& radio, mesh::MillisecondClock& ms, mesh::RNG& rng, mesh::RTCClock& rtc,
@@ -108,6 +109,8 @@ public:
     if (advertKeptIsGood(kept.data(), (int)kept.size(), src, len)) return true;
     kept.assign(src, src + len);
     kept_writes++;
+    const ContactInfo* c = lookupContactByPubKey(&src[advertKeyAt(src)], PUB_KEY_SIZE);
+    just_added = c && c->last_advert_timestamp == advertTimeOf(src, len);
     return true;
   }
 
@@ -613,6 +616,42 @@ TEST(KeptAdvert, AnotherSenderAndAnEarlierTimeAreWritten) {
   EXPECT_EQ(3, f.chat.kept_writes);
 }
 
+TEST(KeptAdvert, OnlyTheAdvertThatAddsAContactCountsAsNew) {
+  Fixture f;
+  Advert a;
+  a.hops = 3;
+  f.hear(T, a);
+  EXPECT_TRUE(f.chat.just_added);
+  a.name = "another";
+  f.hear(T + 1, a);
+  EXPECT_EQ(2, f.chat.kept_writes);
+  EXPECT_FALSE(f.chat.just_added);
+  f.chat.removeContact(*f.chat.lookupContactByPubKey(&f.chat.kept[advertKeyAt(f.chat.kept.data())], PUB_KEY_SIZE));
+  f.hear(T, a);
+  EXPECT_TRUE(f.chat.just_added) << "removed and added again";
+}
+
+TEST(KeptAdvert, HowOldItMayGetIsTheStoresToSay) {
+  Fixture f;
+  f.hear(T);
+  const std::vector<uint8_t> kept = f.chat.kept;
+  f.hear(T + ADVERT_KEPT_SECS);
+  const std::vector<uint8_t> heard = f.chat.kept;
+  const int n = (int)kept.size();
+  EXPECT_FALSE(advertKeptIsGood(kept.data(), n, heard.data(), n));
+  EXPECT_TRUE(advertKeptIsGood(kept.data(), n, heard.data(), n, ADVERT_KEPT_SECS + 1));
+}
+
+TEST(KeptAdvert, TheTimeOfHalfAnAdvertIsNotRead) {
+  Fixture f;
+  f.hear(T);
+  const int whole = advertKeyAt(f.chat.kept.data()) + PUB_KEY_SIZE + 4;
+  for (int len = 0; len <= whole; len++) {
+    const std::vector<uint8_t> part(f.chat.kept.begin(), f.chat.kept.begin() + len);
+    EXPECT_EQ(len == whole ? T : 0, advertTimeOf(part.data(), len)) << len;
+  }
+}
+
 TEST(KeptAdvert, NothingKeptOrHalfARecordIsNotGood) {
   Fixture f;
   f.hear(T);
@@ -841,7 +880,9 @@ TEST(CompanionSource, TheScreensAndTheMuziButtonSaveBeforePowerOff) {
 
 TEST(CompanionSource, AKeptAdvertThatIsGoodIsNotWrittenAgain) {
   EXPECT_TRUE(inOrder(part(sourceOf("examples/companion_radio/MyMesh.h"), "bool putBlobByKey(", "\n  }"),
-                      {"\n    if (advertKeptIsGood(kept, getBlobByKey(key, key_len, kept), src_buf, len)) return true;", "return _store->putBlobByKey("}));
+                      {"\n    if (advertKeptIsGood(kept, getBlobByKey(key, key_len, kept), src_buf, len, _store->advertKeptSecs())) return true;",
+                       "lookupContactByPubKey(key, PUB_KEY_SIZE);",
+                       "return _store->putBlobByKey(key, key_len, src_buf, len, c && c->last_advert_timestamp == advertTimeOf(src_buf, len));"}));
 }
 
 int main(int argc, char** argv) {

@@ -56,7 +56,8 @@ public:
   bool saveChannels(DataStoreHost* host);   // lou: false when the list is not in the storage
   void migrateToSecondaryFS();
   uint8_t getBlobByKey(const uint8_t key[], int key_len, uint8_t dest_buf[]);
-  bool putBlobByKey(const uint8_t key[], int key_len, const uint8_t src_buf[], uint8_t len);
+  bool putBlobByKey(const uint8_t key[], int key_len, const uint8_t src_buf[], uint8_t len, bool just_added = false);   // lou: just_added
+  uint32_t advertKeptSecs() const;   // lou: how old a kept advert gets before the same one is written again
   bool deleteBlobByKey(const uint8_t key[], int key_len);
   File openRead(const char* filename);
   File openForWrite(const char* filename);   // lou: the file of waiting messages (helpers/WaitingMessages.h)
