@@ -279,8 +279,8 @@ TEST(MeshClockHook, AnOldTimeServerAdvertIsLeftOutBeforeTheClockIsSet) {
   const std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   size_t at = src.find("void Fork::onAdvert(");
   ASSERT_NE(std::string::npos, at);
-  for (const char* line : {"\n  if ((take == 0 && (timestamp & 1) == 0) ||", "\n  if (tag == ntp && rtcTimePlausible(timestamp, build)) {",
-                           "\n    if (!meshClockIsLive(&_clock_live, timestamp, now_ms)) return;", "\n    _clock_live.time = timestamp;\n    _clock_live.at_ms = now_ms;\n",
+  for (const char* line : {"\n  if ((take == 0 && (timestamp & 1) == 0) ||", "\n  if (tag == ntp && timestamp >= MESH_CLOCK_FLOOR && rtcTimePlausible(timestamp, build) &&",
+                           "\n      !meshClockIsLive(&_clock_live, timestamp, (uint32_t)(_mesh.uptime.getMillis() / 1000))) return;",
                            "\n  if (take == 0) return;", "\n  if (!meshClockTagAccepted(", "setCurrentTime(take);"}) {
     at = src.find(line, at);
     ASSERT_NE(std::string::npos, at) << line;

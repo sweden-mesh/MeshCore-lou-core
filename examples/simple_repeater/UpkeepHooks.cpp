@@ -193,11 +193,8 @@ void Fork::onAdvert(const mesh::Identity& id, uint32_t timestamp, const uint8_t*
   if (at + 2 > len) return;
   const uint16_t tag = (uint16_t)(app_data[at] | (app_data[at + 1] << 8));
   const uint16_t ntp = meshClockTagOf(cmd_key, id.pub_key, timestamp, true);
-  if (tag == ntp && rtcTimePlausible(timestamp, build)) {
-    if (!meshClockIsLive(&_clock_live, timestamp, now_ms)) return;   // an old advert sent again
-    _clock_live.time = timestamp;
-    _clock_live.at_ms = now_ms;
-  }
+  if (tag == ntp && timestamp >= MESH_CLOCK_FLOOR && rtcTimePlausible(timestamp, build) &&
+      !meshClockIsLive(&_clock_live, timestamp, (uint32_t)(_mesh.uptime.getMillis() / 1000))) return;   // an old advert sent again
   if (take == 0) return;
   const bool back = take < clock;
   if (!meshClockTagAccepted(tag, meshClockTagOf(cmd_key, id.pub_key, timestamp), ntp,
