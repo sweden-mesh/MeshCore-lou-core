@@ -128,6 +128,30 @@ public:
   }
 };
 
+// A save stops the loop, for seconds on an nRF52. In the middle of the gesture it would hide a click
+// or stretch the pause: the hold becomes a long press, and companion-orig switches the radio off
+// instead of sending the alarm. So the saves that start on their own wait while the button is in use:
+// from a press until a second after the last one, longer than any pause in the gesture. But for 10 s
+// at most: then it is stuck or in a pocket, or somebody walks through the menu, and saves go on until
+// it has been left alone for a second. The gesture takes 6.
+#define SOS_BUTTON_USE_MILLIS    1000UL
+#define SOS_BUTTON_STUCK_MILLIS  10000UL
+
+class SosButtonUse {
+  uint32_t _since = 0;   // when the button came into use
+  uint32_t _last = 0;    // when a button was last seen pressed
+public:
+  // Every loop, for each button. [pressed]: false also while the alarm by button is off.
+  void seen(uint32_t now, bool pressed) {
+    if (!pressed) return;
+    if (now - _last >= SOS_BUTTON_USE_MILLIS) _since = now;
+    _last = now;
+  }
+  bool busy(uint32_t now) const {
+    return now - _last < SOS_BUTTON_USE_MILLIS && _last - _since < SOS_BUTTON_STUCK_MILLIS;
+  }
+};
+
 // The line on the screen. [result]: 0 sent, more than 0 the seconds to wait, less than 0 not sent.
 static inline void sosButtonText(int result, char* out, size_t max_len) {
   if (result > 0) snprintf(out, max_len, "SOS: wait %d s", result);

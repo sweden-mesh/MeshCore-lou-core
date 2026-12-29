@@ -494,6 +494,7 @@ void UITask::loop() {
   #ifdef PIN_USER_BTN
     if (_userButton) {
 #ifdef LOU_COMPANION
+      lou_sos_button_use.seen(millis(), _node_prefs->lou_sos_button && _userButton->isPressedNow());
       if (lou_sos_button_here && sosButton(_sos_btn, _userButton->isPressed())) _userButton->cancelClick();
 #endif
       _userButton->update();
@@ -502,6 +503,7 @@ void UITask::loop() {
   #ifdef PIN_USER_BTN_ANA
     if (_userButtonAnalog) {
 #ifdef LOU_COMPANION
+      lou_sos_button_use.seen(millis(), _node_prefs->lou_sos_button && _userButtonAnalog->isPressedNow());
       if (sosButton(_sos_btn_ana, _userButtonAnalog->isPressed())) _userButtonAnalog->cancelClick();
 #endif
       _userButtonAnalog->update();

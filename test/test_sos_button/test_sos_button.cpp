@@ -306,6 +306,66 @@ TEST(SosButton, AcrossTheMillisWrap) {
   }
 }
 
+// What a loop would do with a save that is due all the time: when does it start?
+static uint32_t firstSaveAfter(SosButtonUse& use, uint32_t now, uint32_t within) {
+  for (uint32_t t = 0; t < within; t += 5) {
+    if (!use.busy(now + t)) return t;
+  }
+  return within;
+}
+
+TEST(SosButtonUse, NoSaveStartsDuringTheWholeAlarm) {
+  for (uint32_t start : { 100000u, 0xFFFFFFFFu - 2000u }) {   // the second across the millis() wrap
+    SosButtonUse use;
+    EXPECT_FALSE(use.busy(start));
+    for (uint32_t t = 0; t < 6500; t += 5) {   // a click of 0.5 s, the longest pause, 5.5 s of hold
+      use.seen(start + t, t < 500 || t >= 1000);
+      ASSERT_TRUE(use.busy(start + t)) << t;
+    }
+    EXPECT_EQ(995u, firstSaveAfter(use, start + 6500, 60000)) << "a second after it was last pressed";
+  }
+}
+
+TEST(SosButtonUse, AButtonThatIsStuckHoldsNothingBack) {
+  SosButtonUse use;
+  uint32_t free_from = 0;
+  for (uint32_t t = 0; t < 60000; t += 5) {
+    use.seen(500000 + t, true);
+    if (!free_from && !use.busy(500000 + t)) free_from = t;
+    if (free_from) ASSERT_FALSE(use.busy(500000 + t)) << t;
+  }
+  EXPECT_EQ(10000u, free_from);
+  use.seen(570000, true);
+  EXPECT_TRUE(use.busy(570000)) << "let go and pressed again: a new press";
+}
+
+TEST(SosButtonUse, AButtonNobodyTouchesHoldsNothingBack) {
+  SosButtonUse use;
+  for (uint32_t t = 0; t < 3000; t += 5) {
+    use.seen(500000 + t, false);   // also what a radio with the alarm by button off gives
+    ASSERT_FALSE(use.busy(500000 + t)) << t;
+  }
+}
+
+TEST(SosButtonUse, AStuckButtonHoldsNothingBackWithASlowScreenEither) {
+  SosButtonUse use;
+  uint32_t t = 0;
+  while (t < 10000) { use.seen(500000 + t, true); t += t % 1000 == 0 ? 120 : 5; }   // a slow draw every second
+  for (; t < 60000; t += t % 1000 == 0 ? 120 : 5) {
+    use.seen(500000 + t, true);
+    ASSERT_FALSE(use.busy(500000 + t)) << t;
+  }
+}
+
+TEST(SosButtonUse, TwoButtonsBothCount) {
+  SosButtonUse use;
+  for (uint32_t t = 0; t < 3000; t += 5) {
+    use.seen(500000 + t, true);
+    use.seen(500000 + t, false);   // the other one, which nobody touches
+    ASSERT_TRUE(use.busy(500000 + t));
+  }
+}
+
 TEST(SosButton, TheLineOnTheScreen) {
   char text[24];
   sosButtonText(0, text, sizeof(text));

@@ -163,7 +163,7 @@ public:
   void adoptAutoScope();
   bool autoScopeLearning() const { return AutoScope::learningActive(_prefs.default_scope_name[0] != 0, _prefs.default_scope_auto); }
   void dropAutoScope();
-  void autoScopeLoop();
+  void autoScopeLoop(bool may_save);
   uint32_t monoSecs() const;
   const AutoScopeTable& getAutoScopeHeard() const { return autoscope_heard; }
 

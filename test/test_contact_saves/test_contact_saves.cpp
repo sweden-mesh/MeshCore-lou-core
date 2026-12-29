@@ -727,7 +727,7 @@ TEST(CompanionSource, AChatMessageMovesTheTimesAlsoFromABlockedSender) {
 TEST(CompanionSource, TheLoopSavesWhatIsDueAndKeepsWhatFailed) {
   const std::string src = sourceOf(MESH);
   EXPECT_TRUE(inOrder(part(src, "void MyMesh::loop("),
-                      {"\n  if (_contact_saves.saveNow(millis(), dirty_contacts_expiry && millisHasNowPassed(dirty_contacts_expiry))) {", "\n    saveContacts();"}));
+                      {"\n  if (may_save && _contact_saves.saveNow(millis(), dirty_contacts_expiry && millisHasNowPassed(dirty_contacts_expiry))) {", "\n    saveContacts();"}));
   EXPECT_TRUE(inOrder(part(src, "void MyMesh::saveContacts("),
                       {"\n  bool times_left = false;", "\n  all |= _contact_saves.leftDue(millis());",
                        "\n  const bool ok = _store->saveContacts(this, save_filter, all ? NULL : &times_left);",
@@ -743,9 +743,25 @@ TEST(CompanionSource, ChannelsThatWereNotSavedAreTriedAgain) {
   const std::string src = sourceOf(MESH);
   EXPECT_NE(std::string::npos, sourceOf("examples/companion_radio/MyMesh.h").find("void saveChannels() { _channel_saves.saved(_store->saveChannels(this), millis()); }"));
   EXPECT_TRUE(inOrder(part(src, "if (setChannel(channel_idx, channel)) {", "} else {"), {"\n      _channel_saves.forget();", "\n      saveChannels();"}));
-  EXPECT_TRUE(inOrder(part(src, "void MyMesh::loop("), {"\n  if (_channel_saves.due(millis())) saveChannels();"}));
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::loop("), {"\n  if (may_save && _channel_saves.due(millis())) saveChannels();"}));
   EXPECT_TRUE(inOrder(part(src, "void MyMesh::saveWaitingContacts("), {"\n  if (_channel_saves.any()) saveChannels();"}));
   EXPECT_TRUE(inOrder(part(src, "strcmp(cli_command, \"erase\")", "} else {"), {"if (success) {", "\n        forgetChannels();"}));
+}
+
+// helpers/SosButton.h, SosButtonUse: a save in the middle of the alarm gesture could end in a power-off.
+TEST(CompanionSource, SavesThatStartOnTheirOwnWaitForTheAlarmButton) {
+  const std::string src = sourceOf(MESH);
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::loop("),
+                      {"const bool may_save = !lou_sos_button_use.busy(millis());", "\n  if (may_save && _waiting_save.saveNow(",
+                       "\n  if (may_save && _contact_saves.saveNow(", "\n  if (may_save && _channel_saves.due(", "\n  autoScopeLoop(may_save);"}));
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::autoScopeLoop("), {"\n  if (may_save && regionSaveNow(", "\n    savePrefs();"}));
+  for (const char* screen : {"src/helpers/ui/companion-new/UITask.cpp", "src/helpers/ui/companion-tiny/UITask.cpp"}) {
+    EXPECT_TRUE(inOrder(part(sourceOf(screen), "bool UITask::sosButton("),
+                        {"\n  lou_sos_button_use.seen(millis(), pressed && ", "button.update("})) << screen;
+  }
+  const std::string orig = part(sourceOf("src/helpers/ui/companion-orig/UITask.cpp"), "void UITask::loop(");
+  EXPECT_TRUE(inOrder(orig, {"\n      lou_sos_button_use.seen(millis(), _node_prefs->lou_sos_button && _userButton->isPressedNow());", "sosButton(_sos_btn,",
+                             "\n      lou_sos_button_use.seen(millis(), _node_prefs->lou_sos_button && _userButtonAnalog->isPressedNow());", "sosButton(_sos_btn_ana,"}));
 }
 
 TEST(OwnAdvert, IsToldBeforeAnybodyGetsIt) {

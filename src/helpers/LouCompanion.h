@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "CompanionPower.h"
+#include "SosButton.h"
 
 // What a lou companion tells an app about itself (lou-22): one line, the answer to the console
 // command `lou`, which an app sends over the companion protocol's console frame
@@ -38,6 +39,7 @@ extern bool (*lou_notify_silenced)();
 // to wait, less than 0 not sent.
 extern bool lou_sos_button_here;
 extern int (*lou_sos_press)();
+extern SosButtonUse lou_sos_button_use;   // the screen tells it of each look at the button; saves ask it
 
 struct LouStatus {
   PowerFamily family;

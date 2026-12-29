@@ -4,6 +4,7 @@
 #include <helpers/CommonRadioPrefs.h>
 #include <helpers/CommonGpsPrefs.h>
 #include <helpers/DynamicConfigSerializer.h>
+#include <helpers/OwnPlace.h>
 
 #define TELEM_MODE_DENY            0
 #define TELEM_MODE_ALLOW_FLAGS     1     // use contact.flags
@@ -344,7 +345,7 @@ public:
     lou_waiting_save = o.lou_waiting_save;
     lou_boot_quick = o.lou_boot_quick;
     lou_region_save = o.lou_region_save;
-    lou_own_place = o.lou_own_place;
+    lou_own_place = ownPlaceStill(o.lou_own_place, node_lat, node_lon, o.node_lat, o.node_lon);
 #ifdef LOU_COMPANION
     lou_sos_button = o.lou_sos_button;
 #endif

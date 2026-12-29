@@ -30,6 +30,12 @@ static inline void ownPlaceSet(long lat_e6, long lon_e6, uint8_t* own, double* s
   *saved_lon = lon_e6 / 1E6;
 }
 
+// Back from a firmware that does not know the owner's mark (stock MeshCore): the mark is taken from lou's
+// second copy, but the other firmware may have put its GPS place there. Then it is not the owner's.
+static inline uint8_t ownPlaceStill(uint8_t copy_own, double lat, double lon, double copy_lat, double copy_lon) {
+  return copy_own && lat == copy_lat && lon == copy_lon ? 1 : 0;
+}
+
 // The place to save with the settings: the radio's present one, unless the owner has set their own.
 static inline void placeToSave(bool own, double now_lat, double now_lon, double* saved_lat, double* saved_lon) {
   if (own) return;

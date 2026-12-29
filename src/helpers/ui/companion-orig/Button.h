@@ -42,6 +42,7 @@ public:
 
     // State getters
     bool isPressed() const { return _currentState; }
+    bool isPressedNow() { return readButton(); }   // lou: before the debounce, 60 ms earlier
     EventType getLastEvent() const { return _lastEvent; }
 
 private:

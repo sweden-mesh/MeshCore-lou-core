@@ -934,7 +934,7 @@ void MyMesh::adoptAutoScope() {
 }
 
 // the one request after boot; the silence and miss drops; the lazy save of a learned change
-void MyMesh::autoScopeLoop() {
+void MyMesh::autoScopeLoop(bool may_save) {
   bool learning = autoScopeLearning();
   if (autoscope_ask_at && millisHasNowPassed(autoscope_ask_at)) {
     autoscope_ask_at = 0;
@@ -955,7 +955,7 @@ void MyMesh::autoScopeLoop() {
       dropAutoScope();
     }
   }
-  if (regionSaveNow(autoscope_save_due, autoscope_saved_at, _ms->getMillis(), AUTOSCOPE_SAVE_MILLIS)) {
+  if (may_save && regionSaveNow(autoscope_save_due, autoscope_saved_at, _ms->getMillis(), AUTOSCOPE_SAVE_MILLIS)) {
     savePrefs();
     autoscope_save_due = false;
     autoscope_saved_at = _ms->getMillis();
@@ -3250,7 +3250,12 @@ void MyMesh::loop() {
   uptime.update();
   BaseChatMesh::loop();
   checkResends();
-  if (_waiting_save.saveNow(millis(), _prefs.lou_waiting_save)) saveWaitingMessages();   // lou
+#ifdef LOU_COMPANION
+  const bool may_save = !lou_sos_button_use.busy(millis());   // lou: a save now could spoil an alarm (helpers/SosButton.h)
+#else
+  const bool may_save = true;
+#endif
+  if (may_save && _waiting_save.saveNow(millis(), _prefs.lou_waiting_save)) saveWaitingMessages();   // lou
   // lou: a message handed to a link that is gone is handed out again.
   if (_handover.handed() && !_serial->isConnected()) _handover.linkLost();
 
@@ -3266,12 +3271,12 @@ void MyMesh::loop() {
   }
 
   // is there are pending dirty contacts write needed?
-  if (_contact_saves.saveNow(millis(), dirty_contacts_expiry && millisHasNowPassed(dirty_contacts_expiry))) {
+  if (may_save && _contact_saves.saveNow(millis(), dirty_contacts_expiry && millisHasNowPassed(dirty_contacts_expiry))) {
     saveContacts();
   }
-  if (_channel_saves.due(millis())) saveChannels();   // lou
+  if (may_save && _channel_saves.due(millis())) saveChannels();   // lou
 
-  autoScopeLoop();
+  autoScopeLoop(may_save);
   if (_sos_fix.waiting()) sosFixLoop();   // lou: L22-C10c
 }
 
@@ -3315,6 +3320,7 @@ int MyMesh::sosBattery() {
 
 #ifdef LOU_COMPANION
 bool lou_sos_button_here = false;
+SosButtonUse lou_sos_button_use;
 int (*lou_sos_press)() = NULL;
 
 // lou: the console's own `sos`. Never with a timestamp of 0, which is the serial console's.

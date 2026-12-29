@@ -944,6 +944,7 @@ void UITask::soundSosHeard() {
 // when the press has become the alarm's and the screen must forget it. Not through notify(): the
 // quiet hours do not silence it, the owner's own buzzer switch does.
 bool UITask::sosButton(SosButton& button, bool pressed) {
+  lou_sos_button_use.seen(millis(), pressed && _node_prefs->lou_sos_button != 0);
   SosButtonStep step = button.update(millis(), pressed, _node_prefs->lou_sos_button != 0);
   int count = button.takeCount();
   if (count != 0 && _display != NULL && (count < 0 || !_display->isEink())) {

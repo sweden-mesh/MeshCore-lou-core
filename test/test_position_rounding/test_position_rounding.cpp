@@ -11,6 +11,13 @@ static double metresApart(double lat1, double lon1, double lat2, double lon2) {
   return sqrt(dx * dx + dy * dy);
 }
 
+TEST(OwnPlace, AfterAnotherFirmwareItIsTheOwnersOnlyIfItHasNotMoved) {
+  EXPECT_EQ(1, ownPlaceStill(1, LAT, LON, LAT, LON));
+  EXPECT_EQ(0, ownPlaceStill(1, LAT + 0.000001, LON, LAT, LON));
+  EXPECT_EQ(0, ownPlaceStill(1, LAT, LON + 0.000001, LAT, LON));
+  EXPECT_EQ(0, ownPlaceStill(0, LAT, LON, LAT, LON)) << "never the owner's";
+}
+
 TEST(PositionRounding, OffLeavesThePositionAsItIs) {
   double lat = LAT, lon = LON;
   roundPosition(POS_ROUND_OFF, &lat, &lon);
