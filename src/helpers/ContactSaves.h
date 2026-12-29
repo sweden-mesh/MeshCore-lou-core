@@ -15,18 +15,23 @@
 // A list where only times are new is written at most this long after the first of them.
 #define CONTACT_TIMES_SAVE_MINUTES   60
 
+// Where the list is in several files (ContactFiles.h) that save and those for a real change leave files in which only times are new.
+// They are written before a restart or a power-off, and else this long after the first was left: with the hour, a day.
+#define CONTACT_LEFT_TIMES_HOURS     23
+
 // A save that failed is tried again after a minute, then after 2, 4, 8 and at most 16: on a full
 // flash each try wears it as much as a save that worked.
 #define CONTACT_RETRY_MILLIS         60000UL
 #define CONTACT_RETRY_DOUBLINGS      4
 
 // [before]: the contact as it was when the advert came, of type ADV_TYPE_NONE when it was not a
-// saved contact. True when the advert brought nothing but new times.
+// saved contact. True when the advert brought nothing but new times. Also asked of a contact in a
+// file and the same in the list; how far a room is read (sync_since) no advert changes.
 static inline bool contactOnlyTimesNew(const ContactInfo& before, const ContactInfo& now) {
   return before.type != ADV_TYPE_NONE && before.type == now.type && before.flags == now.flags &&
          strncmp(before.name, now.name, sizeof(before.name)) == 0 &&
          before.gps_lat == now.gps_lat && before.gps_lon == now.gps_lon &&
-         before.out_path_len == now.out_path_len &&
+         before.out_path_len == now.out_path_len && before.sync_since == now.sync_since &&
          memcmp(before.out_path, now.out_path, sizeof(before.out_path)) == 0;
 }
 
@@ -36,6 +41,8 @@ class ContactSaves {
   WaitingLazySave _times;    // the first change starts the hour: later ones would put it off for ever
   uint8_t _failures = 0;     // in a row; while there are any, the whole list waits
   uint32_t _failed_at = 0;
+  bool _left = false;        // files with new times were left, the first of them at _left_at
+  uint32_t _left_at = 0;
 public:
   // An advert came, from the contact [known] (NULL: none), which it has not changed yet.
   void advertComes(const ContactInfo* known) {
@@ -52,31 +59,44 @@ public:
   void timesMoved(uint32_t now_ms) { _times.changed(now_ms, CONTACT_TIMES_SAVE_MINUTES); }
 
   bool timesWait() const { return _times.dirty; }
-  bool waiting() const { return _times.dirty || _failures > 0; }
+  bool waiting() const { return _times.dirty || _failures > 0 || _left; }
   // A save failed lately: a change does not get its 5 s, and the radio need not stay awake for it.
   bool holdsBack() const { return _failures > 0; }
+
+  // The day of the files that were left is over: the next save is to write everything.
+  bool leftDue(uint32_t now_ms) const { return _left && (uint32_t)(now_ms - _left_at) >= CONTACT_LEFT_TIMES_HOURS * 3600000UL; }
 
   // [change_due]: a real change has waited its 5 s.
   bool saveNow(uint32_t now_ms, bool change_due) {
     if (_failures > 0) return (uint32_t)(now_ms - _failed_at) >= CONTACT_RETRY_MILLIS << (_failures - 1);
-    return change_due || _times.saveNow(now_ms, CONTACT_TIMES_SAVE_MINUTES);
+    return change_due || leftDue(now_ms) || _times.saveNow(now_ms, CONTACT_TIMES_SAVE_MINUTES);
   }
-  // The whole list was written ([ok]) or could not be.
-  void saved(bool ok, uint32_t now_ms) {
-    if (ok) return forget();
+  // The list was written ([ok]), maybe but for files with new times ([left]), or could not be.
+  void saved(bool ok, uint32_t now_ms, bool left = false) {
+    if (ok) {
+      if (left && !_left) _left_at = now_ms;
+      _left = left;
+      _times.dirty = false;
+      _failures = 0;
+      return;
+    }
     if (_failures <= CONTACT_RETRY_DOUBLINGS) _failures++;
     _failed_at = now_ms;
   }
   void forget() {
     _times.dirty = false;
     _failures = 0;
+    _left = false;
   }
 };
 
-// Whether the rescue console's `rm` took the contact list in use: a board with a second file
-// system keeps it there. [path] is what follows the file system's name.
+// Whether the rescue console's `rm` took the contact list in use or a file of it: a board with a
+// second file system keeps it there, in several files (ContactFiles.h). [path] is what follows the
+// file system's name.
 static inline bool contactsFileRemoved(const char* path, bool from_second, bool has_second) {
-  return from_second == has_second && strcmp(path + strspn(path, "/"), "contacts3") == 0;
+  path += strspn(path, "/");
+  if (from_second != has_second || strncmp(path, "contacts3", 9) != 0) return false;
+  return path[9] == 0 || (has_second && path[9] == '.' && path[10] >= '1' && path[10] <= '9' && path[11] == 0);
 }
 
 // The advert that "Share" and "Export" send is a signed one as it was heard. An older one with the

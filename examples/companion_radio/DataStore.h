@@ -8,6 +8,7 @@
 class DataStoreHost {
 public:
   virtual bool onContactLoaded(const ContactInfo& contact) =0;
+  virtual bool hasContact(const uint8_t* pub_key) =0;   // lou
   virtual bool getContactForSave(uint32_t idx, ContactInfo& contact) =0;
   virtual bool onChannelLoaded(uint8_t channel_idx, const ChannelDetails& ch) =0;
   virtual bool getChannelForSave(uint8_t channel_idx, ChannelDetails& ch) =0;
@@ -19,6 +20,7 @@ class DataStore {
   mesh::RTCClock* _clock;
   IdentityStore identity_store;
   bool _prefs_loaded_ok = false;
+  uint8_t _unread_contacts = 0;   // lou: a bit for each file of contacts that is there and could not be opened
 
   void loadPrefsInt(const char *filename, NodePrefs& prefs);
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
@@ -44,8 +46,9 @@ public:
   bool copyPrefs(bool to_backup);
   void loadPrefs(NodePrefs& prefs);
   bool savePrefs(NodePrefs& prefs);
-  void loadContacts(DataStoreHost* host);
-  bool saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c) = NULL);
+  void loadContacts(DataStoreHost* host, uint8_t which = 0xFF);   // lou: which, a bit for each file
+  bool saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c) = NULL, bool* times_left = NULL);   // lou: times_left, see ContactFiles.h
+  void removeContactParts();   // lou: what the list has beside /contacts3 (helpers/ContactFiles.h)
   void loadChannels(DataStoreHost* host);
   void saveChannels(DataStoreHost* host);
   void migrateToSecondaryFS();

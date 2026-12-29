@@ -259,6 +259,7 @@ protected:
 
   // DataStoreHost methods
   bool onContactLoaded(const ContactInfo& contact) override { return addContact(contact); }
+  bool hasContact(const uint8_t* pub_key) override { return lookupContactByPubKey(pub_key, PUB_KEY_SIZE) != NULL; }   // lou
   bool getContactForSave(uint32_t idx, ContactInfo& contact) override { return getContactByIdx(idx, contact); }
   bool onChannelLoaded(uint8_t channel_idx, const ChannelDetails& ch) override { return setChannel(channel_idx, ch); }
   bool getChannelForSave(uint8_t channel_idx, ChannelDetails& ch) override { return getChannel(channel_idx, ch); }
@@ -308,7 +309,7 @@ private:
 
   // helpers, short-cuts
   void saveChannels() { _store->saveChannels(this); }
-  void saveContacts();
+  void saveContacts(bool all = false);   // lou: all, also the times that can wait
   void saveWaitingContacts();   // lou: before the list in memory is gone
   void saveContactTimesSoon();  // lou
   void forgetContacts();        // lou: the file was erased

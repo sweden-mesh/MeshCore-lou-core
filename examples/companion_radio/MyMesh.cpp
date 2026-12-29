@@ -1732,10 +1732,7 @@ void MyMesh::handleCmdFrame(size_t len) {
           _store->saveBackupIdentity(identity);   // lou: the new key is the key in both copies
           self_id = identity;
           writeOKFrame();
-          // re-load contacts, to invalidate ecdh shared_secrets
-          saveWaitingContacts();   // lou
-          resetContacts();
-          _store->loadContacts(this);
+          forgetSharedSecrets();   // lou: the contacts stay, also what is not saved yet
         } else {
           writeErrFrame(ERR_CODE_FILE_IO_ERROR);
         }
@@ -2268,14 +2265,17 @@ static bool save_filter(const ContactInfo& c) {
   return c.type != ADV_TYPE_NONE;   // don't save the transient/anon entries
 }
 
-void MyMesh::saveContacts() {
-  _contact_saves.saved(_store->saveContacts(this, save_filter), millis());
+void MyMesh::saveContacts(bool all) {
+  bool times_left = false;   // lou
+  all |= _contact_saves.leftDue(millis());
+  const bool ok = _store->saveContacts(this, save_filter, all ? NULL : &times_left);
+  _contact_saves.saved(ok, millis(), times_left);
   dirty_contacts_expiry = 0;   // lou: after a failure _contact_saves holds what waits
 }
 
 // lou: also from the hook below, for a power-off that the screen or a board starts.
 void MyMesh::saveWaitingContacts() {
-  if (dirty_contacts_expiry || _contact_saves.waiting()) saveContacts();
+  if (dirty_contacts_expiry || _contact_saves.waiting()) saveContacts(true);
 }
 
 // lou: a clock without a battery starts at the newest stamp in the file after a power cut. The
@@ -3157,6 +3157,9 @@ void MyMesh::checkCLIRescueCmd() {
         is_fs2 = true;
       }
 
+        // lou: the others are read again after a part of the list is gone, so what waits for them is saved first
+        if (strchr(path, '.') && contactsFileRemoved(path, is_fs2, _store->getSecondaryFS() != nullptr)) saveWaitingContacts();
+
         // remove file
         bool removed;
         if (is_fs2) {
@@ -3167,7 +3170,11 @@ void MyMesh::checkCLIRescueCmd() {
           removed = _store->removeFile(path);
         }
         if(removed){
-          if (contactsFileRemoved(path, is_fs2, _store->getSecondaryFS() != nullptr)) forgetContacts();   // lou
+          if (contactsFileRemoved(path, is_fs2, _store->getSecondaryFS() != nullptr)) {   // lou
+            forgetContacts();
+            if (strchr(path, '.')) _store->loadContacts(this);   // a part of the list: the rest stays
+            else _store->removeContactParts();
+          }
           Serial.println("File removed");
         } else {
           Serial.println("Failed to remove file");

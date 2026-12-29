@@ -21,7 +21,7 @@ Identity::Identity() { memset(pub_key, 0, sizeof(pub_key)); }
 bool Identity::verify(const uint8_t*, const uint8_t*, int) const { return true; }
 LocalIdentity::LocalIdentity() : Identity() { memset(prv_key, 0, sizeof(prv_key)); }
 void LocalIdentity::sign(uint8_t* sig, const uint8_t*, int) const { memset(sig, 0, SIGNATURE_SIZE); }
-void LocalIdentity::calcSharedSecret(uint8_t* secret, const uint8_t*) const { memset(secret, 0, PUB_KEY_SIZE); }
+void LocalIdentity::calcSharedSecret(uint8_t* secret, const uint8_t* other) const { for (int i = 0; i < PUB_KEY_SIZE; i++) secret[i] = pub_key[i] ^ other[i]; }
 }  // namespace mesh
 
 namespace {
@@ -107,6 +107,7 @@ public:
   }
 
   using BaseChatMesh::bootstrapRTCfromContacts;
+  using BaseChatMesh::forgetSharedSecrets;
   ContactInfo* processAck(const uint8_t*) override { return nullptr; }
   void onContactPathUpdated(const ContactInfo&) override {}
   void onMessageRecv(const ContactInfo&, mesh::Packet*, uint32_t, const char*) override {}
@@ -210,7 +211,7 @@ TEST(OnlyTimes, AnOldAdvertPlayedAgainAsksForNothing) {
   EXPECT_EQ(DROPPED, f.hear(T - 1));
 }
 
-// A power cut takes the times of the last hour back. An advert from that hour is then taken once
+// A power cut takes the times of the last hour back, or day. An advert from that time is then taken once
 // more, and can bring nothing that is not in the file already.
 TEST(OnlyTimes, AnAdvertFromTheLostHourBringsNothingBack) {
   Fixture f;
@@ -260,6 +261,7 @@ TEST(OnlyTimes, EveryKeptFieldCounts) {
   b = a; b.gps_lon++;              EXPECT_FALSE(contactOnlyTimesNew(a, b));
   b = a; b.out_path_len = 1;       EXPECT_FALSE(contactOnlyTimesNew(a, b));
   b = a; b.out_path[0] = 8;        EXPECT_FALSE(contactOnlyTimesNew(a, b));
+  b = a; b.sync_since++;           EXPECT_FALSE(contactOnlyTimesNew(a, b)) << "how far a room is read";
   b = a; b.name[20] = 'z';         EXPECT_TRUE(contactOnlyTimesNew(a, b)) << "what follows the name's end is not the name";
   ContactInfo none = a;
   none.type = ADV_TYPE_NONE;
@@ -333,9 +335,60 @@ TEST(FailedSave, TheHoursSaveIsKeptToo) {
   EXPECT_TRUE(w.saveNow(61 * MINUTE, false));
 }
 
+const uint32_t LEFT_FOR = 23 * 60 * MINUTE;
+
+TEST(TimesLeft, AreWrittenWhenTheDayIsOverHoweverOftenItIsSaved) {
+  for (uint32_t start : {1000UL, 0xFFFFFFFFUL - 1000UL}) {
+    ContactSaves w;
+    w.saved(true, start, true);
+    EXPECT_TRUE(w.waiting()) << "a power-off writes them";
+    EXPECT_FALSE(w.holdsBack());
+    EXPECT_FALSE(w.timesWait()) << "the newest stamp is written: an app's sync has nothing to save";
+    for (uint32_t h = 1; h < 23; h++) {
+      w.timesMoved(start + (h - 1) * 60 * MINUTE);
+      EXPECT_TRUE(w.saveNow(start + h * 60 * MINUTE, false));
+      EXPECT_FALSE(w.leftDue(start + h * 60 * MINUTE)) << h;
+      w.saved(true, start + h * 60 * MINUTE, true);
+    }
+    EXPECT_FALSE(w.saveNow(start + LEFT_FOR - 1, false));
+    EXPECT_TRUE(w.saveNow(start + LEFT_FOR, false));
+    EXPECT_TRUE(w.leftDue(start + LEFT_FOR));
+    w.saved(true, start + LEFT_FOR, false);
+    EXPECT_FALSE(w.waiting());
+    EXPECT_FALSE(w.saveNow(start + 3 * LEFT_FOR, false)) << "once";
+    w.saved(true, start + LEFT_FOR + 5000, true);
+    EXPECT_FALSE(w.leftDue(start + 2 * LEFT_FOR + 4999)) << "a new day";
+    EXPECT_TRUE(w.leftDue(start + 2 * LEFT_FOR + 5000));
+  }
+}
+
+TEST(TimesLeft, AFailedSaveForgetsNeitherThemNorTheirDay) {
+  ContactSaves w;
+  w.saved(true, 0, true);
+  w.saved(false, 1000, false);
+  EXPECT_FALSE(w.leftDue(LEFT_FOR - 1));
+  EXPECT_TRUE(w.leftDue(LEFT_FOR));
+  w.saved(false, LEFT_FOR, false);
+  EXPECT_FALSE(w.saveNow(LEFT_FOR + MINUTE, false)) << "the second failure's wait, not at once";
+  EXPECT_TRUE(w.saveNow(LEFT_FOR + 2 * MINUTE, false));
+  EXPECT_TRUE(w.leftDue(LEFT_FOR + 2 * MINUTE)) << "it is to write everything still";
+  w.saved(true, LEFT_FOR + 2 * MINUTE, false);
+  EXPECT_FALSE(w.waiting());
+}
+
+TEST(TimesLeft, WhereTheListIsOneFileThereAreNone) {
+  ContactSaves w;
+  w.timesMoved(0);
+  ASSERT_TRUE(w.saveNow(60 * MINUTE, false));
+  w.saved(true, 60 * MINUTE);
+  EXPECT_FALSE(w.waiting());
+  EXPECT_FALSE(w.saveNow(60 * MINUTE + LEFT_FOR, false));
+}
+
 TEST(ErasedList, NothingOfItWaits) {
   ContactSaves w;
   w.timesMoved(0);
+  w.saved(true, 0, true);
   w.saved(false, 0);
   w.forget();
   EXPECT_FALSE(w.waiting());
@@ -349,6 +402,11 @@ TEST(ErasedList, IsTheFileInUse) {
   EXPECT_FALSE(contactsFileRemoved("/contacts3", false, true)) << "an old one beside the key; the list in use is there still";
   EXPECT_FALSE(contactsFileRemoved("/channels2", true, true));
   EXPECT_FALSE(contactsFileRemoved("/contacts3.old", false, false));
+  EXPECT_TRUE(contactsFileRemoved("/contacts3.1", true, true));
+  EXPECT_TRUE(contactsFileRemoved("contacts3.7", true, true));
+  EXPECT_FALSE(contactsFileRemoved("/contacts3.1", false, true));
+  EXPECT_FALSE(contactsFileRemoved("/contacts3.1", false, false)) << "a board with one file has no parts";
+  for (const char* other : {"/contacts3.", "/contacts3.0", "/contacts3.10", "/contacts31", "/contacts", ""}) EXPECT_FALSE(contactsFileRemoved(other, true, true)) << other;
 }
 
 struct ClockAtStart : Fixture, ::testing::Test {
@@ -501,11 +559,13 @@ TEST(CompanionSource, TheLoopSavesWhatIsDueAndKeepsWhatFailed) {
   EXPECT_TRUE(inOrder(part(src, "void MyMesh::loop("),
                       {"\n  if (_contact_saves.saveNow(millis(), dirty_contacts_expiry && millisHasNowPassed(dirty_contacts_expiry))) {", "\n    saveContacts();"}));
   EXPECT_TRUE(inOrder(part(src, "void MyMesh::saveContacts("),
-                      {"\n  _contact_saves.saved(_store->saveContacts(this, save_filter), millis());", "\n  dirty_contacts_expiry = 0;"}));
+                      {"\n  bool times_left = false;", "\n  all |= _contact_saves.leftDue(millis());",
+                       "\n  const bool ok = _store->saveContacts(this, save_filter, all ? NULL : &times_left);",
+                       "\n  _contact_saves.saved(ok, millis(), times_left);", "\n  dirty_contacts_expiry = 0;"}));
   EXPECT_TRUE(inOrder(part(src, "void MyMesh::saveWaitingContacts("),
-                      {"\n  if (dirty_contacts_expiry || _contact_saves.waiting()) saveContacts();"}));
+                      {"\n  if (dirty_contacts_expiry || _contact_saves.waiting()) saveContacts(true);"}));
   const std::string store = part(sourceOf("examples/companion_radio/DataStore.cpp"), "bool DataStore::saveContacts(");
-  EXPECT_TRUE(inOrder(store, {"#if defined(NRF52_PLATFORM)", "\n  return keepOldWrite(", "#else", "if (!file) return false;",
+  EXPECT_TRUE(inOrder(store, {"#if defined(NRF52_PLATFORM)", "\n  return !_unread_contacts && writeContactFiles(", "#else", "if (!file) return false;",
                               "const bool ok = write(file);", "return ok;"}));
 }
 
@@ -538,7 +598,9 @@ TEST(CompanionSource, AnErasedListIsForgotten) {
   const std::string src = sourceOf(MESH);
   EXPECT_TRUE(inOrder(part(src, "strcmp(cli_command, \"erase\")", "} else {"), {"if (success) {", "\n        forgetContacts();"}));
   EXPECT_TRUE(inOrder(part(src, "memcmp(cli_command, \"rm \"", "Failed to remove"),
-                      {"if(removed){", "\n          if (contactsFileRemoved(path, is_fs2, _store->getSecondaryFS() != nullptr)) forgetContacts();"}));
+                      {"\n        if (strchr(path, '.') && contactsFileRemoved(path, is_fs2, _store->getSecondaryFS() != nullptr)) saveWaitingContacts();", "removeFile(",
+                       "if(removed){", "\n          if (contactsFileRemoved(path, is_fs2, _store->getSecondaryFS() != nullptr)) {", "\n            forgetContacts();",
+                       "\n            if (strchr(path, '.')) _store->loadContacts(this);", "\n            else _store->removeContactParts();"}));
   EXPECT_TRUE(inOrder(part(src, "void MyMesh::forgetContacts("),
                       {"\n  resetContacts();", "\n  _iter_started = false;", "\n  dirty_contacts_expiry = 0;", "\n  _contact_saves.forget();"}));
 }
@@ -569,8 +631,30 @@ TEST(CompanionSource, TheListIsSavedBeforeEveryRestartAndPowerOff) {
   }
   EXPECT_EQ(6, found);
   EXPECT_TRUE(inOrder(part(src, "lou_before_power_off = []() {", "};"), {"saveWaitingMessages();", "saveWaitingContacts();"}));
-  EXPECT_TRUE(inOrder(part(src, "cmd_frame[0] == CMD_IMPORT_PRIVATE_KEY", "#else"),
-                      {"\n          saveWaitingContacts();", "\n          resetContacts();", "_store->loadContacts(this);"}));
+}
+
+TEST(NewKey, TheContactsStayAndGetNewSecrets) {
+  Fixture f;
+  f.hear(T, Advert(), 0x31);
+  f.hear(T, Advert(), 0x32);
+  ContactInfo anon = contact();
+  anon.type = ADV_TYPE_NONE;
+  memset(anon.id.pub_key, 0x33, PUB_KEY_SIZE);
+  ASSERT_TRUE(f.chat.addContact(anon));
+  const auto secret = [&](uint8_t key) {
+    const ContactInfo* c = f.chat.lookupContactByPubKey(std::vector<uint8_t>(PUB_KEY_SIZE, key).data(), PUB_KEY_SIZE);
+    return c ? c->getSharedSecret(f.chat.self_id)[0] : -1;
+  };
+  for (uint8_t key : {0x31, 0x32, 0x33}) EXPECT_EQ(key, secret(key));
+  memset(f.chat.self_id.pub_key, 0x44, PUB_KEY_SIZE);
+  for (uint8_t key : {0x31, 0x32, 0x33}) EXPECT_EQ(key, secret(key)) << "kept";
+  f.chat.forgetSharedSecrets();
+  for (uint8_t key : {0x31, 0x32, 0x33}) EXPECT_EQ(key ^ 0x44, secret(key));
+
+  const std::string code = part(sourceOf(MESH), "cmd_frame[0] == CMD_IMPORT_PRIVATE_KEY", "#else");
+  EXPECT_TRUE(inOrder(code, {"self_id = identity;", "\n          forgetSharedSecrets();"}));
+  EXPECT_EQ(std::string::npos, code.find("resetContacts()"));
+  EXPECT_EQ(std::string::npos, code.find("loadContacts("));
 }
 
 TEST(CompanionSource, TheScreensAndTheMuziButtonSaveBeforePowerOff) {

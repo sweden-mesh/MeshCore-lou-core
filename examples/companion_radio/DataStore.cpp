@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <helpers/TwoCopies.h>
 #include <helpers/KeepOldFile.h>
+#include <helpers/ContactFiles.h>
 #include <helpers/RtcBackup.h>
 #include "DataStore.h"
 
@@ -356,10 +357,19 @@ bool DataStore::savePrefs(NodePrefs& _prefs) {
   return false;
 }
 
-void DataStore::loadContacts(DataStoreHost* host) {
-File file = openRead(_getContactsChannelsFS(), "/contacts3");
+void DataStore::loadContacts(DataStoreHost* host, uint8_t which) {
+#if defined(NRF52_PLATFORM)   // lou: in files of 50 (helpers/ContactFiles.h)
+  const int files = CONTACT_FILES;
+#else
+  const int files = 1;
+#endif
+  bool full = false;
+  _unread_contacts = 0;
+  for (int n = 0; n < files && !full; n++) {
+    if (!(which >> n & 1)) continue;
+    char name[16];
+    File file = openRead(_getContactsChannelsFS(), contactFileName(n, name));
     if (file) {
-      bool full = false;
       while (!full) {
         ContactInfo c;
         uint8_t pub_key[32];
@@ -386,13 +396,44 @@ File file = openRead(_getContactsChannelsFS(), "/contacts3");
         c.lastmod = rtcStampOrEarliest(c.lastmod, rtcBuildDayEpoch(__DATE__));
 
         c.id = mesh::Identity(pub_key);
+        if (files > 1 && host->hasContact(pub_key)) continue;   // lou: the one in the lower file is as new or newer
         if (!host->onContactLoaded(c)) full = true;
       }
       file.close();
+    } else if (files > 1 && _getContactsChannelsFS()->exists(name)) {
+      _unread_contacts |= 1 << n;   // lou: no memory to open it
     }
+  }
 }
 
-bool DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c)) {
+void DataStore::removeContactParts() {
+  char name[16];
+  for (int n = 1; _fsExtra && n < CONTACT_FILES; n++) {
+    if (_fsExtra->exists(contactFileName(n, name))) _fsExtra->remove(name);
+  }
+}
+
+#if defined(NRF52_PLATFORM)
+// lou: on its own, so that its large stack frame is not there while saveContacts() reads files again.
+static bool __attribute__((noinline)) writeContactFiles(FILESYSTEM* fs, DataStoreHost* host, bool (*filter)(const ContactInfo& c), bool* times_left) {
+  int slots = 0;
+  {
+    ContactInfo c;
+    while (host->getContactForSave(slots, c)) slots++;
+  }
+  return saveContactFiles(*fs, FILE_O_READ, FILE_O_WRITE, slots, [=](int i, ContactInfo& c) {
+    return host->getContactForSave(i, c) && (!filter || filter(c));
+  }, times_left, [fs] {     // the adverts for "Share" go: they come again when they are heard
+    return _getLfsUsedBlockCount(fs) > 0 && !roomBeside(fs, CONTACTS_PER_FILE * CONTACT_RECORD_SIZE) && fs->remove("/adv_blobs");
+  });
+}
+#endif
+
+bool DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c), bool* times_left) {
+#if defined(NRF52_PLATFORM)   // lou: a power cut leaves the old contacts or the new ones (helpers/ContactFiles.h)
+  if (_unread_contacts) loadContacts(host, _unread_contacts);   // else their files would be written without them
+  return !_unread_contacts && writeContactFiles(_getContactsChannelsFS(), host, filter, times_left);
+#else
   const auto write = [&](File& file) -> bool {   // lou: false when it could not write them all
     uint32_t idx = 0;
     ContactInfo c;
@@ -422,14 +463,6 @@ bool DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactIn
     }
     return true;
   };
-#if defined(NRF52_PLATFORM)   // lou: a power cut leaves the old list or the new one
-  uint32_t bytes = 0;
-  {
-    ContactInfo c;
-    for (uint32_t i = 0; host->getContactForSave(i, c); i++) if (!filter || filter(c)) bytes += 152;
-  }
-  return keepOldWrite(*_getContactsChannelsFS(), "/contacts3", FILE_O_WRITE, roomBeside(_getContactsChannelsFS(), bytes), write);
-#else
   File file = openWrite(_getContactsChannelsFS(), "/contacts3");
   if (!file) return false;
   const bool ok = write(file);
@@ -480,7 +513,7 @@ void DataStore::saveChannels(DataStoreHost* host) {
     }
     return true;
   };
-#if defined(NRF52_PLATFORM)   // lou: as the contacts
+#if defined(NRF52_PLATFORM)   // lou: a power cut leaves the old list or the new one
   uint32_t bytes = 0;
   {
     ChannelDetails ch;
@@ -611,6 +644,7 @@ uint8_t DataStore::getBlobByKey(const uint8_t key[], int key_len, uint8_t dest_b
 bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src_buf[], uint8_t len) {
   if (len < PUB_KEY_SIZE+4+SIGNATURE_SIZE || len > MAX_ADVERT_PKT_LEN) return false;
   checkAdvBlobFile();
+  if (!_getContactsChannelsFS()->exists("/adv_blobs")) return false;   // lou: no room for all of it; a short one would stay short
   File file = _getContactsChannelsFS()->open("/adv_blobs", FILE_O_WRITE);
   if (file) {
     uint32_t pos = 0, found_pos = 0;
