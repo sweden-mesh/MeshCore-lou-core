@@ -3391,6 +3391,9 @@ void MyMesh::keepPrefsInTwoCopies() {
       NodePrefs* copy = new NodePrefs();
       if (_store->loadBackupPrefs(*copy)) {
         _prefs.takeLouSettingsFrom(*copy);
+        // savePrefs() keeps the place the sensors have, and begin() fills them in only after this.
+        sensors.node_lat = _prefs.node_lat;
+        sensors.node_lon = _prefs.node_lon;
         savePrefs();
       }
       delete copy;

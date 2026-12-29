@@ -764,6 +764,14 @@ TEST(CompanionSource, SavesThatStartOnTheirOwnWaitForTheAlarmButton) {
                              "\n      lou_sos_button_use.seen(millis(), _node_prefs->lou_sos_button && _userButtonAnalog->isPressedNow());", "sosButton(_sos_btn_ana,"}));
 }
 
+// Back from stock MeshCore the settings are saved during the start, before begin() gives the sensors their
+// place: savePrefs() would write 0, 0 over the saved one, and the second copy would follow.
+TEST(CompanionSource, APlaceIsNotLostWhenLousSettingsComeBack) {
+  EXPECT_TRUE(inOrder(part(sourceOf(MESH), "void MyMesh::keepPrefsInTwoCopies("),
+                      {"_prefs.takeLouSettingsFrom(*copy);", "\n        sensors.node_lat = _prefs.node_lat;",
+                       "\n        sensors.node_lon = _prefs.node_lon;", "\n        savePrefs();"}));
+}
+
 TEST(OwnAdvert, IsToldBeforeAnybodyGetsIt) {
   Fixture f;
   f.rtc.now = T;
