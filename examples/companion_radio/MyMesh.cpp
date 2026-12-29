@@ -1959,6 +1959,7 @@ void MyMesh::handleCmdFrame(size_t len) {
     memset(channel.channel.secret, 0, sizeof(channel.channel.secret));
     memcpy(channel.channel.secret, &cmd_frame[2 + 32], 16); // NOTE: only 128-bit supported
     if (setChannel(channel_idx, channel)) {
+      _channel_saves.forget();   // lou: an app sends many in a row, and each that fails would put the next try off
       saveChannels();
       writeOKFrame();
     } else {

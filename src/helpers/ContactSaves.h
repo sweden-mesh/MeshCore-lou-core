@@ -20,9 +20,10 @@
 #define CONTACT_LEFT_TIMES_HOURS     23
 
 // A save that failed is tried again after a minute, then after 2, 4, 8 and at most 16: on a full
-// flash each try wears it as much as a save that worked. A change made since then waits the minute only.
+// flash each try wears it as much as a save that worked. A change made since then waits at most 4.
 #define CONTACT_RETRY_MILLIS         60000UL
 #define CONTACT_RETRY_DOUBLINGS      4
+#define CONTACT_CHANGED_DOUBLINGS    2
 
 // [before]: the contact as it was when the advert came, of type ADV_TYPE_NONE when it was not a
 // saved contact. True when the advert brought nothing but new times. Also asked of a contact in a
@@ -42,7 +43,9 @@ public:
   bool any() const { return _in_a_row > 0; }
   // Is it time to try again? [changed]: there is something new to save since the last try.
   bool due(uint32_t now_ms, bool changed = false) const {
-    return any() && (uint32_t)(now_ms - _last_at) >= CONTACT_RETRY_MILLIS << (changed ? 0 : _in_a_row - 1);
+    if (!any()) return false;
+    const uint8_t doublings = changed && _in_a_row > CONTACT_CHANGED_DOUBLINGS ? CONTACT_CHANGED_DOUBLINGS : _in_a_row - 1;
+    return (uint32_t)(now_ms - _last_at) >= CONTACT_RETRY_MILLIS << doublings;
   }
   void saved(bool ok, uint32_t now_ms) {
     if (ok) { _in_a_row = 0; return; }

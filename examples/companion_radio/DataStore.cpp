@@ -469,7 +469,7 @@ bool DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactIn
   if (!file) return false;
   bool ok = write(file);
   file.close();
-  if (ok) {   // the last bytes are written by close(), which does not say when it failed
+  if (ok && bytes > 0) {   // the last bytes are written by close(), which does not say when it failed
     file = openRead(_getContactsChannelsFS(), "/contacts3");
     ok = file && file.size() == bytes;
     if (file) file.close();

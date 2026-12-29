@@ -312,8 +312,9 @@ TEST(FailedSave, IsTriedAgainEverMoreSeldomAndNeverForgotten) {
     w.saved(false, t);
     EXPECT_TRUE(w.waiting());
     EXPECT_TRUE(w.holdsBack());
-    EXPECT_FALSE(w.saveNow(t + MINUTE - 1, true)) << "a change made since then does not get its 5 s";
-    EXPECT_TRUE(w.saveNow(t + MINUTE, true)) << "but waits a minute only";
+    const uint32_t changed = minutes < 4 ? minutes : 4;
+    EXPECT_FALSE(w.saveNow(t + changed * MINUTE - 1, true)) << "a change made since then does not get its 5 s";
+    EXPECT_TRUE(w.saveNow(t + changed * MINUTE, true)) << "but waits 4 minutes at most";
     EXPECT_FALSE(w.saveNow(t + minutes * MINUTE - 1, false)) << minutes;
     t += minutes * MINUTE;
     EXPECT_TRUE(w.saveNow(t, false)) << minutes;
@@ -589,12 +590,13 @@ TEST(CompanionSource, TheLoopSavesWhatIsDueAndKeepsWhatFailed) {
                       {"\n  if (dirty_contacts_expiry || _contact_saves.waiting()) saveContacts(true);"}));
   const std::string store = part(sourceOf("examples/companion_radio/DataStore.cpp"), "bool DataStore::saveContacts(");
   EXPECT_TRUE(inOrder(store, {"#if defined(NRF52_PLATFORM)", "\n  return !_unread_contacts && writeContactFiles(", "#else", "if (!file) return false;",
-                              "bool ok = write(file);", "file.close();", "if (ok) {", "ok = file && file.size() == bytes;", "return ok;"}));
+                              "bool ok = write(file);", "file.close();", "if (ok && bytes > 0) {", "ok = file && file.size() == bytes;", "return ok;"}));
 }
 
 TEST(CompanionSource, ChannelsThatWereNotSavedAreTriedAgain) {
   const std::string src = sourceOf(MESH);
   EXPECT_NE(std::string::npos, sourceOf("examples/companion_radio/MyMesh.h").find("void saveChannels() { _channel_saves.saved(_store->saveChannels(this), millis()); }"));
+  EXPECT_TRUE(inOrder(part(src, "if (setChannel(channel_idx, channel)) {", "} else {"), {"\n      _channel_saves.forget();", "\n      saveChannels();"}));
   EXPECT_TRUE(inOrder(part(src, "void MyMesh::loop("), {"\n  if (_channel_saves.due(millis())) saveChannels();"}));
   EXPECT_TRUE(inOrder(part(src, "void MyMesh::saveWaitingContacts("), {"\n  if (_channel_saves.any()) saveChannels();"}));
   EXPECT_TRUE(inOrder(part(src, "strcmp(cli_command, \"erase\")", "} else {"), {"if (success) {", "\n        _channel_saves.forget();"}));
