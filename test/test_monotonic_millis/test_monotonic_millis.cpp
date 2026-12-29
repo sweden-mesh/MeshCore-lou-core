@@ -272,16 +272,18 @@ TEST(MonotonicMillis, ARepeaterUpdatesItsUptimeBeforeItAnswers) {
   EXPECT_LT(text.str().find("  uptime.update();", loop), answers);
 }
 
-// The rule itself is lou-lib's (test_mesh_clock); here that the repeater asks it before its clock goes back.
-TEST(MeshClockHook, AStepBackAsksWhetherTheTimeRuns) {
+// The rule itself is lou-lib's (test_mesh_clock); here that the repeater asks it.
+TEST(MeshClockHook, AnOldTimeServerAdvertIsLeftOutBeforeTheClockIsSet) {
   std::ifstream in("examples/simple_repeater/UpkeepHooks.cpp");
   ASSERT_TRUE(in.good());
   const std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   size_t at = src.find("void Fork::onAdvert(");
   ASSERT_NE(std::string::npos, at);
-  for (const char* call : {"if (!meshClockTagAccepted(", "\n  if (back && !meshClockRuns(&_clock_seen, take, now_ms)) return;", "setCurrentTime(take);", "meshClockBackTaken("}) {
-    at = src.find(call, at);
-    ASSERT_NE(std::string::npos, at) << call;
+  for (const char* line : {"\n  if ((take == 0 && (timestamp & 1) == 0) ||", "\n  if (tag == ntp && rtcTimePlausible(timestamp, build)) {",
+                           "\n    if (!meshClockIsLive(&_clock_live, timestamp, now_ms)) return;", "\n    _clock_live.time = timestamp;\n    _clock_live.at_ms = now_ms;\n",
+                           "\n  if (take == 0) return;", "\n  if (!meshClockTagAccepted(", "setCurrentTime(take);"}) {
+    at = src.find(line, at);
+    ASSERT_NE(std::string::npos, at) << line;
   }
 }
 
