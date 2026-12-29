@@ -5,7 +5,7 @@
 #include "ContactInfo.h"
 #include "WaitingMessages.h"
 
-// When an advert from a saved contact is worth a write (lou-26). Pure; pinned by
+// When an advert from a saved contact is worth a write (lou-25). Pure; pinned by
 // test/test_contact_saves.
 //
 // MeshCore writes the whole contact list 5 s after every advert, and the advert itself to its own

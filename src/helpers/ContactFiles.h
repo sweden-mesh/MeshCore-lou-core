@@ -8,7 +8,7 @@
 #include "ContactSaves.h"
 #include "RtcBackup.h"
 
-// The contact list in files of 50 (lou-26, nRF52): /contacts3, /contacts3.1 and so on, each a list as MeshCore writes it.
+// The contact list in files of 50 (lou-25, nRF52): /contacts3, /contacts3.1 and so on, each a list as MeshCore writes it.
 //
 // Only a file that something changed in is written, beside its old version, so a power cut leaves the old or the new one. That
 // needs room for 50 contacts; the whole list twice does not fit from 240 on. Older firmware reads /contacts3 alone.
