@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <helpers/TwoCopies.h>
+#include <helpers/KeepOldFile.h>
 #include <helpers/RtcBackup.h>
 #include "DataStore.h"
 
@@ -99,6 +100,13 @@ lfs_ssize_t _getLfsUsedBlockCount(FILESYSTEM* fs) {
     return 0;
   }
   return size;
+}
+
+// lou: is there room for a new file of so many bytes beside the old one? (helpers/KeepOldFile.h)
+static bool roomBeside(FILESYSTEM* fs, uint32_t bytes) {
+  const lfs_config* config = fs->_getFS()->cfg;
+  const lfs_ssize_t used = _getLfsUsedBlockCount(fs);
+  return used > 0 && keepOldFits(config->block_count, used, config->block_size, bytes);
 }
 #endif
 
@@ -385,8 +393,7 @@ File file = openRead(_getContactsChannelsFS(), "/contacts3");
 }
 
 void DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c)) {
-  File file = openWrite(_getContactsChannelsFS(), "/contacts3");
-  if (file) {
+  const auto write = [&](File& file) -> bool {   // lou: false when it could not write them all
     uint32_t idx = 0;
     ContactInfo c;
     uint8_t unused = 0;
@@ -409,12 +416,26 @@ void DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactIn
       success = success && (file.write((uint8_t *)&c.gps_lat, 4) == 4);
       success = success && (file.write((uint8_t *)&c.gps_lon, 4) == 4);
 
-      if (!success) break; // write failed
+      if (!success) return false; // write failed
 
       idx++;  // advance to next contact
     }
+    return true;
+  };
+#if defined(NRF52_PLATFORM)   // lou: a power cut leaves the old list or the new one
+  uint32_t bytes = 0;
+  {
+    ContactInfo c;
+    for (uint32_t i = 0; host->getContactForSave(i, c); i++) if (!filter || filter(c)) bytes += 152;
+  }
+  keepOldWrite(*_getContactsChannelsFS(), "/contacts3", FILE_O_WRITE, roomBeside(_getContactsChannelsFS(), bytes), write);
+#else
+  File file = openWrite(_getContactsChannelsFS(), "/contacts3");
+  if (file) {
+    write(file);
     file.close();
   }
+#endif
 }
 
 void DataStore::loadChannels(DataStoreHost* host) {
@@ -443,8 +464,7 @@ void DataStore::loadChannels(DataStoreHost* host) {
 }
 
 void DataStore::saveChannels(DataStoreHost* host) {
-  File file = openWrite(_getContactsChannelsFS(), "/channels2");
-  if (file) {
+  const auto write = [&](File& file) -> bool {   // lou: false when it could not write them all
     uint8_t channel_idx = 0;
     ChannelDetails ch;
     uint8_t unused[4];
@@ -455,11 +475,25 @@ void DataStore::saveChannels(DataStoreHost* host) {
       success = success && (file.write((uint8_t *)ch.name, 32) == 32);
       success = success && (file.write((uint8_t *)ch.channel.secret, 32) == 32);
 
-      if (!success) break; // write failed
+      if (!success) return false; // write failed
       channel_idx++;
     }
+    return true;
+  };
+#if defined(NRF52_PLATFORM)   // lou: as the contacts
+  uint32_t bytes = 0;
+  {
+    ChannelDetails ch;
+    for (uint8_t i = 0; host->getChannelForSave(i, ch); i++) bytes += 68;
+  }
+  keepOldWrite(*_getContactsChannelsFS(), "/channels2", FILE_O_WRITE, roomBeside(_getContactsChannelsFS(), bytes), write);
+#else
+  File file = openWrite(_getContactsChannelsFS(), "/channels2");
+  if (file) {
+    write(file);
     file.close();
   }
+#endif
 }
 
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
@@ -475,15 +509,15 @@ struct BlobRec {
 
 void DataStore::checkAdvBlobFile() {
   if (!_getContactsChannelsFS()->exists("/adv_blobs")) {
-    File file = openWrite(_getContactsChannelsFS(), "/adv_blobs");
-    if (file) {
+    // lou: under its name when it is whole, or a power cut here leaves a short file for good
+    makeWhole(*_getContactsChannelsFS(), "/adv_blobs", "/new.tmp", FILE_O_READ, FILE_O_WRITE, [](File& file) -> int32_t {
       BlobRec zeroes;
       memset(&zeroes, 0, sizeof(zeroes));
       for (int i = 0; i < MAX_BLOBRECS; i++) {     // pre-allocate to fixed size
-        file.write((uint8_t *) &zeroes, sizeof(zeroes));
+        if (file.write((uint8_t *) &zeroes, sizeof(zeroes)) != sizeof(zeroes)) return -1;
       }
-      file.close();
-    }
+      return MAX_BLOBRECS * sizeof(zeroes);
+    });
   }
 }
 
@@ -510,38 +544,14 @@ void DataStore::migrateToSecondaryFS() {
     _fs->remove("/adv_blobs");
     }
   }
-  if (!_fsExtra->exists("/contacts3")) {
+  if (!holdsData(*_fsExtra, "/contacts3", FILE_O_READ)) {   // lou: an empty one is a move that was cut off
     if (_fs->exists("/contacts3")) {
-      File oldFile = openRead(_fs, "/contacts3");
-      File newFile = openWrite(_fsExtra, "/contacts3");
-
-      if (oldFile && newFile) {
-        uint8_t buf[64];
-        int n;
-        while ((n = oldFile.read(buf, sizeof(buf))) > 0) {
-          newFile.write(buf, n);
-        }
-      }
-      if (oldFile) oldFile.close();
-      if (newFile) newFile.close();
-      _fs->remove("/contacts3");
+      moveWhole(*_fs, *_fsExtra, "/contacts3", "/new.tmp", FILE_O_READ, FILE_O_WRITE);   // lou: a power cut leaves the old one
     }
   }
-  if (!_fsExtra->exists("/channels2")) {
+  if (!holdsData(*_fsExtra, "/channels2", FILE_O_READ)) {   // lou: an empty one is a move that was cut off
     if (_fs->exists("/channels2")) {
-      File oldFile = openRead(_fs, "/channels2");
-      File newFile = openWrite(_fsExtra, "/channels2");
-
-      if (oldFile && newFile) {
-        uint8_t buf[64];
-        int n;
-        while ((n = oldFile.read(buf, sizeof(buf))) > 0) {
-          newFile.write(buf, n);
-        }
-      }
-      if (oldFile) oldFile.close();
-      if (newFile) newFile.close();
-      _fs->remove("/channels2");
+      moveWhole(*_fs, *_fsExtra, "/channels2", "/new.tmp", FILE_O_READ, FILE_O_WRITE);   // lou: a power cut leaves the old one
     }
   }
   // cleanup nodes which have been testing the extra fs, copy _main.id and new_prefs back to primary
@@ -581,10 +591,10 @@ void DataStore::migrateToSecondaryFS() {
   if (_fs->exists("/adv_blobs")) {
     _fs->remove("/adv_blobs");
   }
-  if (_fs->exists("/contacts3")) {
+  if (_fs->exists("/contacts3") && holdsData(*_fsExtra, "/contacts3", FILE_O_READ)) {   // lou: not one that could not be moved
     _fs->remove("/contacts3");
   }
-  if (_fs->exists("/channels2")) {
+  if (_fs->exists("/channels2") && holdsData(*_fsExtra, "/channels2", FILE_O_READ)) {   // lou: not one that could not be moved
     _fs->remove("/channels2");
   }
   if (_fsExtra->exists("/_main.id")) {
