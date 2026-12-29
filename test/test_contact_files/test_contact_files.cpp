@@ -864,6 +864,9 @@ TEST_F(Channels, WhenTheFileCannotBeOpenedTheSaveHasFailed) {
   s.fs.no_memory_to_write = "/channels2";
   EXPECT_FALSE(s.store.saveChannels(&r));
   s.fs.no_memory_to_write = "";
+  s.fs.no_memory_to_read = "/channels2";
+  EXPECT_FALSE(s.store.saveChannels(&r)) << "written, and nobody knows how";
+  s.fs.no_memory_to_read = "";
   s.fs.unreadable = "/channels2";
   EXPECT_FALSE(s.store.saveChannels(&r)) << "written, and not to be read";
   s.fs.unreadable = "";

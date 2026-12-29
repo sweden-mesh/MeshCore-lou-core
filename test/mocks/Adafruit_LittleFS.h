@@ -33,6 +33,7 @@ public:
   std::string no_memory_for;      // this file can't be opened
   std::string no_memory_once;     // nor this one, the first time
   std::string no_memory_to_write; // it can be opened for reading only
+  std::string no_memory_to_read;  // and this one for writing only
   int cannot_make = 0;            // so many times there is no room for a new name
   std::string deaf;               // what is written to this file is lost at close()
   std::string unreadable;         // reading this file fails from byte [unreadable_at] on
@@ -111,7 +112,7 @@ public:
 
 inline AdafruitFile Adafruit_LittleFS::open(const char* name, uint8_t mode) {
   if (no_memory_once == name) { no_memory_once = ""; return AdafruitFile(); }
-  if (no_memory_for == name || (mode != 0 && no_memory_to_write == name) || (mode == 0 && !exists(name))) return AdafruitFile();
+  if (no_memory_for == name || (mode != 0 && no_memory_to_write == name) || (mode == 0 && no_memory_to_read == name) || (mode == 0 && !exists(name))) return AdafruitFile();
   if (!exists(name)) {
     if (cannot_make > 0) { cannot_make--; return AdafruitFile(); }
     change();
