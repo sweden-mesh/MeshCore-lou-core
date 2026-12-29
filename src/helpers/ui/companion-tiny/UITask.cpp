@@ -644,6 +644,7 @@ void UITask::shutdown(bool restart){
   if (restart) {
     _board->reboot();
   } else {
+    if (lou_before_power_off) lou_before_power_off();   // what waits to be saved is saved first
     // Power off board including radio, display, GPS and components
     _board->powerOff();
   }

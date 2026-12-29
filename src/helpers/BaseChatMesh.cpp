@@ -28,7 +28,9 @@ mesh::Packet* BaseChatMesh::createSelfAdvert(const char* name) {
     app_data_len = builder.encodeTo(app_data);
   }
 
-  return createAdvert(self_id, app_data, app_data_len);
+  mesh::Packet* advert = createAdvert(self_id, app_data, app_data_len);
+  if (advert) onSelfAdvert(advert);   // lou
+  return advert;
 }
 
 mesh::Packet* BaseChatMesh::createSelfAdvert(const char* name, double lat, double lon) {
@@ -40,7 +42,9 @@ mesh::Packet* BaseChatMesh::createSelfAdvert(const char* name, double lat, doubl
     app_data_len = builder.encodeTo(app_data);
   }
 
-  return createAdvert(self_id, app_data, app_data_len);
+  mesh::Packet* advert = createAdvert(self_id, app_data, app_data_len);
+  if (advert) onSelfAdvert(advert);   // lou
+  return advert;
 }
 
 void BaseChatMesh::sendAckTo(const ContactInfo& dest, const uint8_t* ack_hash, uint8_t ack_len) {
@@ -60,17 +64,20 @@ void BaseChatMesh::sendAckTo(const ContactInfo& dest, const uint8_t* ack_hash, u
   }
 }
 
-void BaseChatMesh::bootstrapRTCfromContacts() {
-  uint32_t latest = 0;
+void BaseChatMesh::bootstrapRTCfromContacts(uint32_t own_advert) {
   // lou: a stamp that cannot be a time is not followed (helpers/RtcBackup.h). One radio's
   // contacts were all stamped decades ahead, and its clock went there again at every start.
   const uint32_t build = rtcBuildDayEpoch(__DATE__);
+  uint32_t latest = rtcStampTellsTheTime(own_advert, build) ? own_advert : 0;
   for (int i = 0; i < num_contacts; i++) {
     if (contacts[i].lastmod > latest && rtcStampTellsTheTime(contacts[i].lastmod, build)) {
       latest = contacts[i].lastmod;
     }
   }
-  if (latest != 0) {
+  // lou: a clock that is right already is ahead of every stamp, and stays. Only one that cannot be
+  // the present is set back.
+  const uint32_t now = getRTCClock()->getCurrentTime();
+  if (latest != 0 && (now <= latest || !rtcTimePlausible(now, build))) {
     getRTCClock()->setCurrentTime(latest + 1);
   }
 }
@@ -532,7 +539,14 @@ int  BaseChatMesh::sendCommandData(const ContactInfo& recipient, uint32_t timest
   return rc;
 }
 
+// lou: an empty place in the list has a key of zeroes, which everyone knows.
+static bool hasNoKey(const mesh::GroupChannel& channel) {
+  for (uint8_t b : channel.secret) if (b) return false;
+  return true;
+}
+
 bool BaseChatMesh::sendGroupMessage(uint32_t timestamp, mesh::GroupChannel& channel, const char* sender_name, const char* text, int text_len) {
+  if (hasNoKey(channel)) return false;   // lou
   if (text_len < 0) {   // memcpy() below would read this as a size_t, so clamping cannot catch it
     MESH_DEBUG_PRINTLN("sendGroupMessage: invalid negative text_len=%d", text_len);
     return false;
@@ -559,6 +573,7 @@ bool BaseChatMesh::sendGroupMessage(uint32_t timestamp, mesh::GroupChannel& chan
 }
 
 bool BaseChatMesh::sendGroupData(mesh::GroupChannel& channel, uint8_t* path, uint8_t path_len, uint16_t data_type, const uint8_t* data, int data_len) {
+  if (hasNoKey(channel)) return false;   // lou
   if (data_len < 0) {
     MESH_DEBUG_PRINTLN("sendGroupData: invalid negative data_len=%d", data_len);
     return false;

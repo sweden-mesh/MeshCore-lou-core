@@ -28,7 +28,7 @@
 #define LOU_LINE_FORMAT 1
 
 // Called before the radio powers itself off, from whichever code does it (the low-battery rule,
-// the console, the screen's menu): the companion saves its waiting messages there. Null until set.
+// the console, the screen's menu): the companion saves its waiting messages and contacts there. Null until set.
 extern void (*lou_before_power_off)();
 // Set by a lou companion: true while its own buzzer and vibration are to stay silent for a
 // message (helpers/QuietNotify.h). NULL anywhere else, and nothing is silenced.

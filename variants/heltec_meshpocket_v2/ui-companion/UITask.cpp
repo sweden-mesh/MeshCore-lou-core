@@ -3,6 +3,7 @@
 #include <helpers/TimeCame.h>
 #include <helpers/ForkText.h>
 #include <helpers/TxtDataHelpers.h>
+#include <helpers/LouCompanion.h>
 #include "target.h"
 #include <time.h>
 #include <RTClib.h>
@@ -1018,6 +1019,7 @@ void UITask::shutdown(bool restart){
     if (_display->isEink()) {
       _display->turnOff(true);
     }
+    if (lou_before_power_off) lou_before_power_off();   // what waits to be saved is saved first
     // Power off board including radio, display, GPS and components
     _board->powerOff();
   }

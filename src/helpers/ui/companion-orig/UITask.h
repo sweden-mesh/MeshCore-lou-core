@@ -15,8 +15,8 @@
 
 #include "Button.h"
 
+#include <helpers/LouCompanion.h>
 #ifdef LOU_COMPANION
-  #include <helpers/LouCompanion.h>
   #include <helpers/SosButton.h>
 #endif
 

@@ -1,5 +1,7 @@
 #include <Arduino.h>
 #include <helpers/TwoCopies.h>
+#include <helpers/KeepOldFile.h>
+#include <helpers/ContactFiles.h>
 #include <helpers/RtcBackup.h>
 #include "DataStore.h"
 
@@ -99,6 +101,13 @@ lfs_ssize_t _getLfsUsedBlockCount(FILESYSTEM* fs) {
     return 0;
   }
   return size;
+}
+
+// lou: is there room for a new file of so many bytes beside the old one? (helpers/KeepOldFile.h)
+static bool roomBeside(FILESYSTEM* fs, uint32_t bytes) {
+  const lfs_config* config = fs->_getFS()->cfg;
+  const lfs_ssize_t used = _getLfsUsedBlockCount(fs);
+  return used > 0 && keepOldFits(config->block_count, used, config->block_size, bytes);
 }
 #endif
 
@@ -251,8 +260,30 @@ bool DataStore::formatFileSystem() {
 #endif
 }
 
+#if defined(NRF52_PLATFORM) && defined(EXTRAFS)
+  #include "flash/flash_nrf5x.h"
+  #include "helpers/OldKeyCopy.h"
+
+// lou: the second file system once held the key (migrateToSecondaryFS above). What is left of it goes, through
+// the core's own page cache, which both file systems use.
+static void wipeOldKeyCopies(mesh::LocalIdentity& identity) {
+  static const uint32_t EXTRA_AT = 0xD4000, EXTRA_SIZE = 0x19000;   // ExtraFS in main.cpp
+  static const uint8_t zeros[PRV_KEY_SIZE] = {0};
+  uint8_t key[PRV_KEY_SIZE];
+  if (identity.writeTo(key, sizeof(key)) != sizeof(key)) return;
+  int n = wipeKeyCopies((const uint8_t*)EXTRA_AT, EXTRA_SIZE, key, sizeof(key),
+                        [](size_t at, size_t len) { flash_nrf5x_write(EXTRA_AT + at, zeros, len); });
+  if (n) flash_nrf5x_flush();
+}
+#endif
+
 bool DataStore::loadMainIdentity(mesh::LocalIdentity &identity) {
-  return identity_store.load("_main", identity);
+  if (!identity_store.load("_main", identity)) return false;
+#if defined(NRF52_PLATFORM) && defined(EXTRAFS)
+  // A file still there (its removal failed) is copied back at the next start: it stays whole.
+  if (_fsExtra && !_fsExtra->exists("/_main.id")) wipeOldKeyCopies(identity);
+#endif
+  return true;
 }
 
 bool DataStore::saveMainIdentity(const mesh::LocalIdentity &identity) {
@@ -326,10 +357,19 @@ bool DataStore::savePrefs(NodePrefs& _prefs) {
   return false;
 }
 
-void DataStore::loadContacts(DataStoreHost* host) {
-File file = openRead(_getContactsChannelsFS(), "/contacts3");
+void DataStore::loadContacts(DataStoreHost* host, uint8_t which) {
+#if defined(NRF52_PLATFORM)   // lou: in files of 50 (helpers/ContactFiles.h)
+  const int files = CONTACT_FILES;
+#else
+  const int files = 1;
+#endif
+  bool full = false;
+  _unread_contacts = 0;
+  for (int n = 0; n < files && !full; n++) {
+    if (!(which >> n & 1)) continue;
+    char name[16];
+    File file = openRead(_getContactsChannelsFS(), contactFileName(n, name));
     if (file) {
-      bool full = false;
       while (!full) {
         ContactInfo c;
         uint8_t pub_key[32];
@@ -356,15 +396,46 @@ File file = openRead(_getContactsChannelsFS(), "/contacts3");
         c.lastmod = rtcStampOrEarliest(c.lastmod, rtcBuildDayEpoch(__DATE__));
 
         c.id = mesh::Identity(pub_key);
+        if (files > 1 && host->hasContact(pub_key)) continue;   // lou: the one in the lower file is as new or newer
         if (!host->onContactLoaded(c)) full = true;
       }
       file.close();
+    } else if (files > 1 && _getContactsChannelsFS()->exists(name)) {
+      _unread_contacts |= 1 << n;   // lou: no memory to open it
     }
+  }
 }
 
-void DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c)) {
-  File file = openWrite(_getContactsChannelsFS(), "/contacts3");
-  if (file) {
+void DataStore::removeContactParts() {
+  char name[16];
+  for (int n = 1; _fsExtra && n < CONTACT_FILES; n++) {
+    if (_fsExtra->exists(contactFileName(n, name))) _fsExtra->remove(name);
+  }
+}
+
+#if defined(NRF52_PLATFORM)
+// lou: on its own, so that its large stack frame is not there while saveContacts() reads files again.
+static bool __attribute__((noinline)) writeContactFiles(FILESYSTEM* fs, DataStoreHost* host, bool (*filter)(const ContactInfo& c), bool* times_left) {
+  int slots = 0;
+  {
+    ContactInfo c;
+    while (host->getContactForSave(slots, c)) slots++;
+  }
+  return saveContactFiles(*fs, FILE_O_READ, FILE_O_WRITE, slots, [=](int i, ContactInfo& c) {
+    return host->getContactForSave(i, c) && (!filter || filter(c));
+  }, times_left, [fs] {     // the adverts for "Share" go: they come again when they are heard
+    return _getLfsUsedBlockCount(fs) > 0 && !roomBeside(fs, CONTACTS_PER_FILE * CONTACT_RECORD_SIZE) && fs->remove("/adv_blobs");
+  });
+}
+#endif
+
+bool DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c), bool* times_left) {
+#if defined(NRF52_PLATFORM)   // lou: a power cut leaves the old contacts or the new ones (helpers/ContactFiles.h)
+  if (_unread_contacts) loadContacts(host, _unread_contacts);   // else their files would be written without them
+  return !_unread_contacts && writeContactFiles(_getContactsChannelsFS(), host, filter, times_left);
+#else
+  uint32_t bytes = 0;
+  const auto write = [&](File& file) -> bool {   // lou: false when it could not write them all
     uint32_t idx = 0;
     ContactInfo c;
     uint8_t unused = 0;
@@ -387,12 +458,50 @@ void DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactIn
       success = success && (file.write((uint8_t *)&c.gps_lat, 4) == 4);
       success = success && (file.write((uint8_t *)&c.gps_lon, 4) == 4);
 
-      if (!success) break; // write failed
+      if (!success) return false; // write failed
 
+      bytes += 152;
       idx++;  // advance to next contact
     }
+    return true;
+  };
+  File file = openWrite(_getContactsChannelsFS(), "/contacts3");
+  if (!file) return false;
+  bool ok = write(file);
+  file.close();
+  if (ok && bytes > 0) {   // the last bytes are written by close(), which does not say when it failed
+    file = openRead(_getContactsChannelsFS(), "/contacts3");
+    ok = file && file.size() == bytes;
+    if (file) file.close();
+  }
+  return ok;
+#endif
+}
+
+// ---- lou: the time of the radio's own last advert (helpers/OwnAdvertTime.h) ----
+OwnAdvertTime DataStore::ownAdvert() {
+  OwnAdvertTime last;
+  for (const char* name : OWN_ADVERT_FILES) {
+    uint8_t rec[OWN_ADVERT_RECORD_SIZE];
+    if (!_fs->exists(name)) continue;
+    File file = openRead(name);
+    if (!file) continue;
+    if (file.read(rec, sizeof(rec)) == sizeof(rec)) last.take(rec);
     file.close();
   }
+  return last;
+}
+uint32_t DataStore::loadAdvertTime() { return ownAdvert().time; }
+
+bool DataStore::saveAdvertTime(uint32_t time) {
+  const OwnAdvertTime last = ownAdvert();
+  if (last.number && last.time == time) return true;
+  uint8_t rec[OWN_ADVERT_RECORD_SIZE];
+  File file = openForWrite(last.next(time, rec));
+  if (!file) return false;
+  file.write(rec, sizeof(rec));
+  file.close();                          // does not say when it failed
+  return ownAdvert().time == time;
 }
 
 void DataStore::loadChannels(DataStoreHost* host) {
@@ -420,9 +529,8 @@ void DataStore::loadChannels(DataStoreHost* host) {
     }
 }
 
-void DataStore::saveChannels(DataStoreHost* host) {
-  File file = openWrite(_getContactsChannelsFS(), "/channels2");
-  if (file) {
+bool DataStore::saveChannels(DataStoreHost* host) {
+  const auto write = [&](File& file) -> bool {   // lou: false when it could not write them all
     uint8_t channel_idx = 0;
     ChannelDetails ch;
     uint8_t unused[4];
@@ -433,11 +541,41 @@ void DataStore::saveChannels(DataStoreHost* host) {
       success = success && (file.write((uint8_t *)ch.name, 32) == 32);
       success = success && (file.write((uint8_t *)ch.channel.secret, 32) == 32);
 
-      if (!success) break; // write failed
+      if (!success) return false; // write failed
       channel_idx++;
     }
-    file.close();
+    return true;
+  };
+#if defined(NRF52_PLATFORM)   // lou: a power cut leaves the old list or the new one
+  uint32_t bytes = 0;
+  {
+    ChannelDetails ch;
+    for (uint8_t i = 0; host->getChannelForSave(i, ch); i++) bytes += 68;
   }
+  const bool ok = keepOldWrite(*_getContactsChannelsFS(), "/channels2", FILE_O_WRITE, roomBeside(_getContactsChannelsFS(), bytes), write);
+#else
+  File file = openWrite(_getContactsChannelsFS(), "/channels2");
+  if (!file) return false;
+  const bool ok = write(file);
+  file.close();
+#endif
+  return ok && channelsAreSaved(host);
+}
+
+// lou: close() does not say when it failed, and the list is as long as the old one, so it is read again.
+bool DataStore::channelsAreSaved(DataStoreHost* host) {
+  File file = openRead(_getContactsChannelsFS(), "/channels2");
+  if (!file) return false;
+  bool same = true;
+  ChannelDetails ch;
+  uint8_t rec[68], i = 0;
+  while (same && host->getChannelForSave(i, ch)) {
+    same = file.read(rec, sizeof(rec)) == sizeof(rec) && memcmp(&rec[4], ch.name, 32) == 0 && memcmp(&rec[36], ch.channel.secret, 32) == 0;
+    i++;
+  }
+  same = same && file.size() == i * sizeof(rec);
+  file.close();
+  return same;
 }
 
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
@@ -453,15 +591,15 @@ struct BlobRec {
 
 void DataStore::checkAdvBlobFile() {
   if (!_getContactsChannelsFS()->exists("/adv_blobs")) {
-    File file = openWrite(_getContactsChannelsFS(), "/adv_blobs");
-    if (file) {
+    // lou: under its name when it is whole, or a power cut here leaves a short file for good
+    makeWhole(*_getContactsChannelsFS(), "/adv_blobs", "/new.tmp", FILE_O_READ, FILE_O_WRITE, [](File& file) -> int32_t {
       BlobRec zeroes;
       memset(&zeroes, 0, sizeof(zeroes));
       for (int i = 0; i < MAX_BLOBRECS; i++) {     // pre-allocate to fixed size
-        file.write((uint8_t *) &zeroes, sizeof(zeroes));
+        if (file.write((uint8_t *) &zeroes, sizeof(zeroes)) != sizeof(zeroes)) return -1;
       }
-      file.close();
-    }
+      return MAX_BLOBRECS * sizeof(zeroes);
+    });
   }
 }
 
@@ -488,40 +626,8 @@ void DataStore::migrateToSecondaryFS() {
     _fs->remove("/adv_blobs");
     }
   }
-  if (!_fsExtra->exists("/contacts3")) {
-    if (_fs->exists("/contacts3")) {
-      File oldFile = openRead(_fs, "/contacts3");
-      File newFile = openWrite(_fsExtra, "/contacts3");
-
-      if (oldFile && newFile) {
-        uint8_t buf[64];
-        int n;
-        while ((n = oldFile.read(buf, sizeof(buf))) > 0) {
-          newFile.write(buf, n);
-        }
-      }
-      if (oldFile) oldFile.close();
-      if (newFile) newFile.close();
-      _fs->remove("/contacts3");
-    }
-  }
-  if (!_fsExtra->exists("/channels2")) {
-    if (_fs->exists("/channels2")) {
-      File oldFile = openRead(_fs, "/channels2");
-      File newFile = openWrite(_fsExtra, "/channels2");
-
-      if (oldFile && newFile) {
-        uint8_t buf[64];
-        int n;
-        while ((n = oldFile.read(buf, sizeof(buf))) > 0) {
-          newFile.write(buf, n);
-        }
-      }
-      if (oldFile) oldFile.close();
-      if (newFile) newFile.close();
-      _fs->remove("/channels2");
-    }
-  }
+  bringOver(*_fs, *_fsExtra, "/contacts3", "/new.tmp", FILE_O_READ, FILE_O_WRITE);   // lou: a power cut leaves the old one; removes it when there is a new one
+  bringOver(*_fs, *_fsExtra, "/channels2", "/new.tmp", FILE_O_READ, FILE_O_WRITE);   // lou: a power cut leaves the old one; removes it when there is a new one
   // cleanup nodes which have been testing the extra fs, copy _main.id and new_prefs back to primary
   if (_fsExtra->exists("/_main.id")) {
       if (_fs->exists("/_main.id")) {_fs->remove("/_main.id");}
@@ -559,12 +665,6 @@ void DataStore::migrateToSecondaryFS() {
   if (_fs->exists("/adv_blobs")) {
     _fs->remove("/adv_blobs");
   }
-  if (_fs->exists("/contacts3")) {
-    _fs->remove("/contacts3");
-  }
-  if (_fs->exists("/channels2")) {
-    _fs->remove("/channels2");
-  }
   if (_fsExtra->exists("/_main.id")) {
     _fsExtra->remove("/_main.id");
   }
@@ -590,13 +690,18 @@ uint8_t DataStore::getBlobByKey(const uint8_t key[], int key_len, uint8_t dest_b
   return len;
 }
 
-bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src_buf[], uint8_t len) {
+uint32_t DataStore::advertKeptSecs() const { return ADVERT_PLACE_KEPT_SECS(MAX_BLOBRECS); }
+
+bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src_buf[], uint8_t len, bool just_added) {
   if (len < PUB_KEY_SIZE+4+SIGNATURE_SIZE || len > MAX_ADVERT_PKT_LEN) return false;
   checkAdvBlobFile();
+  if (!_getContactsChannelsFS()->exists("/adv_blobs")) return false;   // lou: no room for all of it; a short one would stay short
   File file = _getContactsChannelsFS()->open("/adv_blobs", FILE_O_WRITE);
   if (file) {
     uint32_t pos = 0, found_pos = 0;
     uint32_t min_timestamp = 0xFFFFFFFF;
+    bool has_place = false;   // lou
+    const uint32_t now = _clock->getCurrentTime();
 
     // search for matching key OR evict by oldest timestamp
     BlobRec tmp;
@@ -604,14 +709,22 @@ bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src
     while (file.read((uint8_t *) &tmp, sizeof(tmp)) == sizeof(tmp)) {
       if (memcmp(key, tmp.key, sizeof(tmp.key)) == 0) {  // only match by 7 byte prefix
         found_pos = pos;
+        has_place = true;
         break;
       }
+      if (tmp.timestamp > now) tmp.timestamp = 0;   // lou: the clock was ahead; it would hold its place until then
       if (tmp.timestamp < min_timestamp) {
         min_timestamp = tmp.timestamp;
         found_pos = pos;
       }
 
       pos += sizeof(tmp);
+    }
+
+    // lou: nobody loses a place this soon, but for a contact that was just added
+    if (!has_place && !just_added && now - min_timestamp < advertKeptSecs()) {
+      file.close();
+      return true;
     }
 
     memcpy(tmp.key, key, sizeof(tmp.key));  // just record 7 byte prefix of key
@@ -653,7 +766,9 @@ uint8_t DataStore::getBlobByKey(const uint8_t key[], int key_len, uint8_t dest_b
   return 0; // not found
 }
 
-bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src_buf[], uint8_t len) {
+uint32_t DataStore::advertKeptSecs() const { return ADVERT_KEPT_SECS; }
+
+bool DataStore::putBlobByKey(const uint8_t key[], int key_len, const uint8_t src_buf[], uint8_t len, bool just_added) {
   char path[64];
   makeBlobPath(key, key_len, path, sizeof(path));
 

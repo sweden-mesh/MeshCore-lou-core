@@ -2,6 +2,9 @@
 #include <nrf_gpio.h>
 #include "target.h"
 #include "variant.h"
+#ifdef MAX_CONTACTS   // only the companions set it
+  #include <helpers/LouCompanion.h>
+#endif
 
 MuziBaseBoard board;
 
@@ -34,6 +37,9 @@ static void muziPowerOff() {
   while (digitalRead(PIN_USER_BTN) == USER_BTN_PRESSED && (millis() - t0) < 3000) { delay(5); }
   delay(50);   // settle
   nrf_gpio_cfg_sense_input(g_ADigitalPinMap[PIN_USER_BTN], NRF_GPIO_PIN_PULLUP, NRF_GPIO_PIN_SENSE_LOW);
+#ifdef MAX_CONTACTS
+  if (lou_before_power_off) lou_before_power_off();   // what waits to be saved is saved first
+#endif
   board.powerOff();   // shutdownPeripherals() + SYSTEMOFF
 }
 

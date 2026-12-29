@@ -1,6 +1,14 @@
 #include "IdentityStore.h"
+#include "helpers/SecondCopyHooks.h"
 
 bool IdentityStore::load(const char *name, mesh::LocalIdentity& id) {
+  const bool main_key = strcmp(name, "_main") == 0;   // lou: a copy of it lies outside the storage
+  uint8_t both[PRV_KEY_SIZE + PUB_KEY_SIZE];
+  if (main_key && secondCopyKey(both)) {
+    id.readFrom(both, sizeof(both));
+    memset(both, 0, sizeof(both));
+    return true;
+  }
   bool loaded = false;
   char filename[40];
   sprintf(filename, "%s/%s.id", _dir, name);
@@ -15,6 +23,7 @@ bool IdentityStore::load(const char *name, mesh::LocalIdentity& id) {
       file.close();
     }
   }
+  if (loaded && main_key) secondCopyFollow();   // and the settings with it
   return loaded;
 }
 
@@ -46,6 +55,8 @@ bool IdentityStore::save(const char *name, const mesh::LocalIdentity& id) {
   char filename[40];
   sprintf(filename, "%s/%s.id", _dir, name);
 
+  const bool main_key = strcmp(name, "_main") == 0;   // lou: its copy outside the storage follows it
+  if (main_key) secondCopyBeforeKeySave();
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
   _fs->remove(filename);
   File file = _fs->open(filename, FILE_O_WRITE);
@@ -57,6 +68,7 @@ bool IdentityStore::save(const char *name, const mesh::LocalIdentity& id) {
   if (file) {
     bool success = id.writeTo(file);
     file.close();
+    if (main_key) secondCopyFollow();
     MESH_DEBUG_PRINTLN("IdentityStore::save() write - %s", success ? "OK" : "Err");
     return true;
   }
