@@ -2276,6 +2276,7 @@ void MyMesh::saveContacts(bool all) {
 // lou: also from the hook below, for a power-off that the screen or a board starts.
 void MyMesh::saveWaitingContacts() {
   if (dirty_contacts_expiry || _contact_saves.waiting()) saveContacts(true);
+  if (_channel_saves.any()) saveChannels();
 }
 
 // lou: a clock without a battery starts at the newest stamp in the file after a power cut. The
@@ -3052,6 +3053,7 @@ void MyMesh::checkCLIRescueCmd() {
       bool success = _store->formatFileSystem();
       if (success) {
         forgetContacts();   // lou
+        _channel_saves.forget();
         Serial.println("  > erase done");
       } else {
         Serial.println("  Error: erase failed");
@@ -3249,6 +3251,7 @@ void MyMesh::loop() {
   if (_contact_saves.saveNow(millis(), dirty_contacts_expiry && millisHasNowPassed(dirty_contacts_expiry))) {
     saveContacts();
   }
+  if (_channel_saves.due(millis())) saveChannels();   // lou
 
   autoScopeLoop();
   if (_sos_fix.waiting()) sosFixLoop();   // lou: L22-C10c

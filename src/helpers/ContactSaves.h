@@ -20,7 +20,7 @@
 #define CONTACT_LEFT_TIMES_HOURS     23
 
 // A save that failed is tried again after a minute, then after 2, 4, 8 and at most 16: on a full
-// flash each try wears it as much as a save that worked.
+// flash each try wears it as much as a save that worked. A change made since then waits the minute only.
 #define CONTACT_RETRY_MILLIS         60000UL
 #define CONTACT_RETRY_DOUBLINGS      4
 
@@ -35,12 +35,28 @@ static inline bool contactOnlyTimesNew(const ContactInfo& before, const ContactI
          memcmp(before.out_path, now.out_path, sizeof(before.out_path)) == 0;
 }
 
+class FailedSaves {
+  uint8_t _in_a_row = 0;
+  uint32_t _last_at = 0;
+public:
+  bool any() const { return _in_a_row > 0; }
+  // Is it time to try again? [changed]: there is something new to save since the last try.
+  bool due(uint32_t now_ms, bool changed = false) const {
+    return any() && (uint32_t)(now_ms - _last_at) >= CONTACT_RETRY_MILLIS << (changed ? 0 : _in_a_row - 1);
+  }
+  void saved(bool ok, uint32_t now_ms) {
+    if (ok) { _in_a_row = 0; return; }
+    if (_in_a_row <= CONTACT_RETRY_DOUBLINGS) _in_a_row++;
+    _last_at = now_ms;
+  }
+  void forget() { _in_a_row = 0; }
+};
+
 // What of the contact list waits to be written, beside MeshCore's own 5 s for a real change.
 class ContactSaves {
   ContactInfo _before;
   WaitingLazySave _times;    // the first change starts the hour: later ones would put it off for ever
-  uint8_t _failures = 0;     // in a row; while there are any, the whole list waits
-  uint32_t _failed_at = 0;
+  FailedSaves _failed;       // while there are any, the whole list waits
   bool _left = false;        // files with new times were left, the first of them at _left_at
   uint32_t _left_at = 0;
 public:
@@ -59,33 +75,29 @@ public:
   void timesMoved(uint32_t now_ms) { _times.changed(now_ms, CONTACT_TIMES_SAVE_MINUTES); }
 
   bool timesWait() const { return _times.dirty; }
-  bool waiting() const { return _times.dirty || _failures > 0 || _left; }
+  bool waiting() const { return _times.dirty || _failed.any() || _left; }
   // A save failed lately: a change does not get its 5 s, and the radio need not stay awake for it.
-  bool holdsBack() const { return _failures > 0; }
+  bool holdsBack() const { return _failed.any(); }
 
   // The day of the files that were left is over: the next save is to write everything.
   bool leftDue(uint32_t now_ms) const { return _left && (uint32_t)(now_ms - _left_at) >= CONTACT_LEFT_TIMES_HOURS * 3600000UL; }
 
   // [change_due]: a real change has waited its 5 s.
   bool saveNow(uint32_t now_ms, bool change_due) {
-    if (_failures > 0) return (uint32_t)(now_ms - _failed_at) >= CONTACT_RETRY_MILLIS << (_failures - 1);
+    if (_failed.any()) return _failed.due(now_ms, change_due);
     return change_due || leftDue(now_ms) || _times.saveNow(now_ms, CONTACT_TIMES_SAVE_MINUTES);
   }
   // The list was written ([ok]), maybe but for files with new times ([left]), or could not be.
   void saved(bool ok, uint32_t now_ms, bool left = false) {
-    if (ok) {
-      if (left && !_left) _left_at = now_ms;
-      _left = left;
-      _times.dirty = false;
-      _failures = 0;
-      return;
-    }
-    if (_failures <= CONTACT_RETRY_DOUBLINGS) _failures++;
-    _failed_at = now_ms;
+    _failed.saved(ok, now_ms);
+    if (!ok) return;
+    if (left && !_left) _left_at = now_ms;
+    _left = left;
+    _times.dirty = false;
   }
   void forget() {
     _times.dirty = false;
-    _failures = 0;
+    _failed.forget();
     _left = false;
   }
 };

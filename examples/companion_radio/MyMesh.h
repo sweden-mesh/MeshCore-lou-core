@@ -308,7 +308,7 @@ private:
   bool isValidClientRepeatFreq(uint32_t f) const;
 
   // helpers, short-cuts
-  void saveChannels() { _store->saveChannels(this); }
+  void saveChannels() { _channel_saves.saved(_store->saveChannels(this), millis()); }   // lou: a failed one is tried again
   void saveContacts(bool all = false);   // lou: all, also the times that can wait
   void saveWaitingContacts();   // lou: before the list in memory is gone
   void saveContactTimesSoon();  // lou
@@ -337,6 +337,7 @@ private:
   uint32_t sign_data_len;
   unsigned long dirty_contacts_expiry;
   ContactSaves _contact_saves;   // lou: what else of the list waits (helpers/ContactSaves.h)
+  FailedSaves _channel_saves;    // lou
   // auto-scope learning (docs/auto_scope.md). Seconds are monoSecs(): counted from boot, never set.
   unsigned long autoscope_ask_at;     // millis of the one request after boot, 0 = done
   unsigned long autoscope_asked_at;   // millis of the last request, 0 = never ('<auto>' asks at most once a minute)

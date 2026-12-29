@@ -312,8 +312,9 @@ TEST(FailedSave, IsTriedAgainEverMoreSeldomAndNeverForgotten) {
     w.saved(false, t);
     EXPECT_TRUE(w.waiting());
     EXPECT_TRUE(w.holdsBack());
-    EXPECT_FALSE(w.saveNow(t + 5000, true)) << "a new change does not hurry it";
-    EXPECT_FALSE(w.saveNow(t + minutes * MINUTE - 1, true)) << minutes;
+    EXPECT_FALSE(w.saveNow(t + MINUTE - 1, true)) << "a change made since then does not get its 5 s";
+    EXPECT_TRUE(w.saveNow(t + MINUTE, true)) << "but waits a minute only";
+    EXPECT_FALSE(w.saveNow(t + minutes * MINUTE - 1, false)) << minutes;
     t += minutes * MINUTE;
     EXPECT_TRUE(w.saveNow(t, false)) << minutes;
   }
@@ -324,6 +325,28 @@ TEST(FailedSave, IsTriedAgainEverMoreSeldomAndNeverForgotten) {
   EXPECT_FALSE(w.waiting());
   EXPECT_FALSE(w.holdsBack());
   EXPECT_TRUE(w.saveNow(t + 5000, true)) << "as before the first failure";
+}
+
+TEST(FailedSave, OfTheChannelsIsTriedAgainUntilItWorks) {
+  for (uint32_t start : {0UL, 0xFFFFFFFFUL - 1000UL}) {
+    FailedSaves f;
+    f.saved(true, start);
+    EXPECT_FALSE(f.any());
+    EXPECT_FALSE(f.due(start + 60 * MINUTE)) << "nothing failed";
+    f.saved(false, start);
+    EXPECT_TRUE(f.any());
+    EXPECT_FALSE(f.due(start + MINUTE - 1));
+    EXPECT_TRUE(f.due(start + MINUTE));
+    f.saved(false, start + MINUTE);
+    EXPECT_FALSE(f.due(start + 3 * MINUTE - 1));
+    EXPECT_TRUE(f.due(start + 3 * MINUTE));
+    f.saved(true, start + 3 * MINUTE);
+    EXPECT_FALSE(f.any());
+    f.saved(false, start);
+    f.forget();
+    EXPECT_FALSE(f.any());
+    EXPECT_FALSE(f.due(start + 60 * MINUTE));
+  }
 }
 
 TEST(FailedSave, TheHoursSaveIsKeptToo) {
@@ -566,7 +589,15 @@ TEST(CompanionSource, TheLoopSavesWhatIsDueAndKeepsWhatFailed) {
                       {"\n  if (dirty_contacts_expiry || _contact_saves.waiting()) saveContacts(true);"}));
   const std::string store = part(sourceOf("examples/companion_radio/DataStore.cpp"), "bool DataStore::saveContacts(");
   EXPECT_TRUE(inOrder(store, {"#if defined(NRF52_PLATFORM)", "\n  return !_unread_contacts && writeContactFiles(", "#else", "if (!file) return false;",
-                              "const bool ok = write(file);", "return ok;"}));
+                              "bool ok = write(file);", "file.close();", "if (ok) {", "ok = file && file.size() == bytes;", "return ok;"}));
+}
+
+TEST(CompanionSource, ChannelsThatWereNotSavedAreTriedAgain) {
+  const std::string src = sourceOf(MESH);
+  EXPECT_NE(std::string::npos, sourceOf("examples/companion_radio/MyMesh.h").find("void saveChannels() { _channel_saves.saved(_store->saveChannels(this), millis()); }"));
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::loop("), {"\n  if (_channel_saves.due(millis())) saveChannels();"}));
+  EXPECT_TRUE(inOrder(part(src, "void MyMesh::saveWaitingContacts("), {"\n  if (_channel_saves.any()) saveChannels();"}));
+  EXPECT_TRUE(inOrder(part(src, "strcmp(cli_command, \"erase\")", "} else {"), {"if (success) {", "\n        _channel_saves.forget();"}));
 }
 
 TEST(CompanionSource, OnlyARealChangeKeepsTheRadioAwake) {

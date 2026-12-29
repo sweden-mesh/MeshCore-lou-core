@@ -75,8 +75,9 @@ public:
     if (i < PASSERS_BY) c.type = ADV_TYPE_NONE;
     return true;
   }
-  bool onChannelLoaded(uint8_t, const ChannelDetails&) override { return false; }
-  bool getChannelForSave(uint8_t, ChannelDetails&) override { return false; }
+  std::vector<ChannelDetails> channels;
+  bool onChannelLoaded(uint8_t, const ChannelDetails& ch) override { channels.push_back(ch); return true; }
+  bool getChannelForSave(uint8_t i, ChannelDetails& ch) override { if (i >= channels.size()) return false; ch = channels[i]; return true; }
 
   void add(int from, int to, int version = 0) { for (int i = from; i < to; i++) list.push_back(contact(i, version)); }
   void change(int id, int version) { for (auto& c : list) if (idOf(c) == id) c = contact(id, version); }
@@ -817,6 +818,76 @@ TEST(FailedSave, MoreContactsThanTheFilesHold) {
   EXPECT_TRUE(s.save(r));
   r.add(5000, 5001);
   EXPECT_FALSE(s.save(r));
+}
+
+// The companion's list has as many places as it has room for, used or not, so its file never changes its length.
+struct Channels : ::testing::Test {
+  Storage s;
+  Radio r;
+  static ChannelDetails channel(int id) {
+    ChannelDetails ch;
+    memset((void*)&ch, 0, sizeof(ch));
+    snprintf(ch.name, sizeof(ch.name), "channel %d", id);
+    memset(ch.channel.secret, id, sizeof(ch.channel.secret));
+    return ch;
+  }
+  static std::string text(const std::vector<ChannelDetails>& list) {
+    std::string t;
+    for (const auto& ch : list) t.append(ch.name, 32).append((const char*)ch.channel.secret, 32);
+    return t;
+  }
+  std::string stored() { Radio in; s.store.loadChannels(&in); return text(in.channels); }
+  void SetUp() override {
+    for (int i = 0; i < 40; i++) r.channels.push_back(channel(i));
+    ASSERT_TRUE(s.store.saveChannels(&r));
+    ASSERT_EQ(text(r.channels), stored());
+  }
+};
+
+TEST_F(Channels, ASaveThatWasLostAtCloseIsNotTakenForGood) {
+  const std::string old = stored();
+  for (int part = 0; part < 2; part++) {
+    ChannelDetails ch = channel(17);
+    if (part == 0) ch.name[0] = 'C'; else ch.channel.secret[31] ^= 1;
+    r.channels[17] = ch;
+    s.fs.deaf = "/channels2";
+    EXPECT_FALSE(s.store.saveChannels(&r)) << part;
+    EXPECT_EQ(old, stored()) << "the old list stands";
+  }
+  s.fs.deaf = "";
+  EXPECT_TRUE(s.store.saveChannels(&r));
+  EXPECT_EQ(text(r.channels), stored());
+}
+
+TEST_F(Channels, WhenTheFileCannotBeOpenedTheSaveHasFailed) {
+  r.channels[3] = channel(99);
+  s.fs.no_memory_to_write = "/channels2";
+  EXPECT_FALSE(s.store.saveChannels(&r));
+  s.fs.no_memory_to_write = "";
+  s.fs.unreadable = "/channels2";
+  EXPECT_FALSE(s.store.saveChannels(&r)) << "written, and not to be read";
+  s.fs.unreadable = "";
+  EXPECT_TRUE(s.store.saveChannels(&r));
+  EXPECT_EQ(text(r.channels), stored());
+}
+
+TEST_F(Channels, OnAFullStorageTheSaveHasFailed) {
+  r.channels[3] = channel(99);
+  s.fs.size(5);
+  EXPECT_FALSE(s.store.saveChannels(&r));
+  s.fs.size(800);
+  EXPECT_TRUE(s.store.saveChannels(&r));
+}
+
+TEST_F(Channels, AFileThatIsLongerOrShorterThanTheListIsNotIt) {
+  s.fs.deaf = "/channels2";
+  r.channels.pop_back();
+  EXPECT_FALSE(s.store.saveChannels(&r));
+  r.channels.push_back(channel(39));
+  EXPECT_TRUE(s.store.saveChannels(&r)) << "the same as before";
+  r.channels.push_back(channel(40));
+  EXPECT_FALSE(s.store.saveChannels(&r));
+  EXPECT_EQ(0, s.fs.opened);
 }
 
 TEST(DamagedFile, IsWrittenAnew) {

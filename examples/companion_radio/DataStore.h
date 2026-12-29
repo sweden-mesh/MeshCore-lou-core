@@ -50,7 +50,7 @@ public:
   bool saveContacts(DataStoreHost* host, bool (*filter)(const ContactInfo& c) = NULL, bool* times_left = NULL);   // lou: times_left, see ContactFiles.h
   void removeContactParts();   // lou: what the list has beside /contacts3 (helpers/ContactFiles.h)
   void loadChannels(DataStoreHost* host);
-  void saveChannels(DataStoreHost* host);
+  bool saveChannels(DataStoreHost* host);   // lou: false when the list is not in the storage
   void migrateToSecondaryFS();
   uint8_t getBlobByKey(const uint8_t key[], int key_len, uint8_t dest_buf[]);
   bool putBlobByKey(const uint8_t key[], int key_len, const uint8_t src_buf[], uint8_t len);
@@ -64,5 +64,6 @@ public:
   uint32_t getStorageTotalKb() const;
 
 private:
+  bool channelsAreSaved(DataStoreHost* host);   // lou
   FILESYSTEM* _getContactsChannelsFS() const { if (_fsExtra) return _fsExtra; return _fs;};
 };

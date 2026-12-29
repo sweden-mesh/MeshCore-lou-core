@@ -434,6 +434,7 @@ bool DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactIn
   if (_unread_contacts) loadContacts(host, _unread_contacts);   // else their files would be written without them
   return !_unread_contacts && writeContactFiles(_getContactsChannelsFS(), host, filter, times_left);
 #else
+  uint32_t bytes = 0;
   const auto write = [&](File& file) -> bool {   // lou: false when it could not write them all
     uint32_t idx = 0;
     ContactInfo c;
@@ -459,14 +460,20 @@ bool DataStore::saveContacts(DataStoreHost* host, bool (*filter)(const ContactIn
 
       if (!success) return false; // write failed
 
+      bytes += 152;
       idx++;  // advance to next contact
     }
     return true;
   };
   File file = openWrite(_getContactsChannelsFS(), "/contacts3");
   if (!file) return false;
-  const bool ok = write(file);
+  bool ok = write(file);
   file.close();
+  if (ok) {   // the last bytes are written by close(), which does not say when it failed
+    file = openRead(_getContactsChannelsFS(), "/contacts3");
+    ok = file && file.size() == bytes;
+    if (file) file.close();
+  }
   return ok;
 #endif
 }
@@ -496,7 +503,7 @@ void DataStore::loadChannels(DataStoreHost* host) {
     }
 }
 
-void DataStore::saveChannels(DataStoreHost* host) {
+bool DataStore::saveChannels(DataStoreHost* host) {
   const auto write = [&](File& file) -> bool {   // lou: false when it could not write them all
     uint8_t channel_idx = 0;
     ChannelDetails ch;
@@ -519,14 +526,30 @@ void DataStore::saveChannels(DataStoreHost* host) {
     ChannelDetails ch;
     for (uint8_t i = 0; host->getChannelForSave(i, ch); i++) bytes += 68;
   }
-  keepOldWrite(*_getContactsChannelsFS(), "/channels2", FILE_O_WRITE, roomBeside(_getContactsChannelsFS(), bytes), write);
+  const bool ok = keepOldWrite(*_getContactsChannelsFS(), "/channels2", FILE_O_WRITE, roomBeside(_getContactsChannelsFS(), bytes), write);
 #else
   File file = openWrite(_getContactsChannelsFS(), "/channels2");
-  if (file) {
-    write(file);
-    file.close();
-  }
+  if (!file) return false;
+  const bool ok = write(file);
+  file.close();
 #endif
+  return ok && channelsAreSaved(host);
+}
+
+// lou: close() does not say when it failed, and the list is as long as the old one, so it is read again.
+bool DataStore::channelsAreSaved(DataStoreHost* host) {
+  File file = openRead(_getContactsChannelsFS(), "/channels2");
+  if (!file) return false;
+  bool same = true;
+  ChannelDetails ch;
+  uint8_t rec[68], i = 0;
+  while (same && host->getChannelForSave(i, ch)) {
+    same = file.read(rec, sizeof(rec)) == sizeof(rec) && memcmp(&rec[4], ch.name, 32) == 0 && memcmp(&rec[36], ch.channel.secret, 32) == 0;
+    i++;
+  }
+  same = same && file.size() == i * sizeof(rec);
+  file.close();
+  return same;
 }
 
 #if defined(NRF52_PLATFORM) || defined(STM32_PLATFORM)
