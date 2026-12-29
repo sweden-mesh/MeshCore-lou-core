@@ -195,6 +195,7 @@ void Fork::onAdvert(const mesh::Identity& id, uint32_t timestamp, const uint8_t*
   if (!meshClockTagAccepted(tag, meshClockTagOf(cmd_key, id.pub_key, timestamp),
                             meshClockTagOf(cmd_key, id.pub_key, timestamp, true),
                             meshClockNeedsServer(clock, take))) return;
+  if (back && !meshClockRuns(&_clock_seen, take, now_ms)) return;   // an old advert sent again has the tag too
   _mesh.getRTCClock()->setCurrentTime(take);
   if (back) meshClockBackTaken(&_clock_back, now_ms);
   _clock_taken++;
